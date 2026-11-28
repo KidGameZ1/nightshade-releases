@@ -307,6 +307,22 @@ def retain_failure(output, error):
     schema.json_write(retained / "failure.json", {"passed": False, "error": str(error), "diagnostics": copied})
 
 
+def retain_completed_check(folder, output):
+    """Retain compact receipts before releasing this invocation's successful test files."""
+    folder, output = Path(folder), Path(output)
+    schema.require(not output.resolve().is_relative_to(folder.resolve()), "Evidence must live outside the disposable check directory")
+    retained = output / folder.name
+    retained.mkdir(parents=True)
+    for path in folder.rglob("*"):
+        if not path.is_file() or path.is_symlink(): continue
+        if path.name in {"host-report.json", "run.log", "empty-path.log", "animation-window.log", "animation-export-window.png", "animation-export-window.json", "controller-window.log", "controller-export-window.png", "controller-export-window.json", "game-report.json", "exported-payload-inventory.json", "shader-window.png", "shader-export-window.png", "shader-export-window.json", "lighting-export-window.png", "lighting-export-window.json", "shadow-export-window.png", "shadow-export-window.json"} or path.name.endswith("verification.json"):
+            schema.require(path.stat().st_size <= 16 * 1024**2, "Verification evidence file is unexpectedly large")
+            destination = retained / path.relative_to(folder)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, destination)
+    shutil.rmtree(folder)
+
+
 def verify(args):
     schema.require(schema.current_platform() == args.platform, "Native verification requires the exact target OS and machine architecture")
     output = args.output.resolve()
@@ -502,15 +518,7 @@ def verify(args):
             schema.require(len(final.get("languageInstances", [])) == 10 and all(instance["fields"]["stops"] == 1 for instance in final["languageInstances"]), "Worker lifecycle cleanup differs")
             exported_inventory = [{"path": p.relative_to(app).as_posix(), "bytes": p.stat().st_size, "sha256": schema.digest(p)} for p in sorted(app.rglob("*")) if p.is_file()]
             schema.json_write(folder / "exported-payload-inventory.json", {"formatVersion": 1, "files": exported_inventory})
-        retained = output / check["id"]
-        retained.mkdir()
-        for path in folder.rglob("*"):
-            if not path.is_file() or path.is_symlink(): continue
-            if path.name in {"host-report.json", "run.log", "empty-path.log", "animation-window.log", "animation-export-window.png", "animation-export-window.json", "controller-window.log", "controller-export-window.png", "controller-export-window.json", "game-report.json", "exported-payload-inventory.json", "shader-window.png", "shader-export-window.png", "shader-export-window.json", "lighting-export-window.png", "lighting-export-window.json", "shadow-export-window.png", "shadow-export-window.json"} or path.name.endswith("verification.json"):
-                schema.require(path.stat().st_size <= 16 * 1024**2, "Verification evidence file is unexpectedly large")
-                destination = retained / path.relative_to(folder)
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(path, destination)
+        retain_completed_check(folder, output)
         checked.append(check["id"])
     receipt = {"formatVersion": 1, "kind": "nightshade.shade-native-verification", "version": args.version, "platform": args.platform, "actualPlatform": schema.current_platform(), "machine": platform.machine(), "runner": platform.platform(), "inputSha256": args.sha256, "manifestSha256": schema.digest(manifest_path), "passed": True, "frozenProgramAndExecutableIdentityVerified":True, "nativeWindowsOpened": ["Hub", "Editor"], "coreHasExternalLanguageRuntime": False, "checkedProviders": list(schema.LANGUAGES), "checks": checked, "scope": "Real native app launch/screenshots, compiled workflow checks, actual compilers/providers and relocated export. Screenshots require visual review; no simulated click coverage is claimed.", "published": False}
     schema.json_write(output / "native-verification.json", receipt)
