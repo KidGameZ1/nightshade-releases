@@ -129,6 +129,25 @@ def shader_export_pixels(path):
     return {"passed": True, "samples": samples, "screenshotSha256": schema.digest(path)}
 
 
+def lighting_pixels(path, exported=False):
+    width, height, channels, rows = png_pixels(path)
+    schema.require(width >= 640 and height >= 400, "Lighting verification window is too small")
+    targets = []
+    if exported:
+        targets.append((width // 2, height // 2, "Shade and Flow light contributions", (51, 26, 0)))
+    else:
+        for index, (label, rgb) in enumerate((("directional", (102, 0, 0)), ("point falloff", (0, 64, 0)), ("spot cone", (0, 0, 64)), ("outside spot cone", (0, 0, 0)), ("sixteen lights", (102, 102, 102)), ("disabled light", (0, 0, 0)))):
+            x = round((index % 3 + .5) * width / 3)
+            targets.append((x, round((index // 3 + .5) * height / 2), label, rgb))
+            targets.append((x, round((index // 3 + 1) * height / 2 - 10 * height / 700), label + " unlit HUD", (51, 178, 229)))
+    samples = []
+    for x, y, label, expected in targets:
+        values = [tuple(rows[y + dy][(x + dx) * channels:(x + dx) * channels + 3]) for dy in (-1, 0, 1) for dx in (-1, 0, 1)]
+        schema.require(all(max(abs(a - b) for a, b in zip(value, expected)) <= 3 for value in values), "Rendered lighting differs for " + label + ": " + str(values))
+        samples.append({"property": label, "expectedRgb": expected, "actualRgb": values[4]})
+    return {"passed": True, "samples": samples, "screenshotSha256": schema.digest(path)}
+
+
 def payload_inventory(suite, inventory):
     listed = schema.inventory(inventory)
     actual = {path.relative_to(suite).as_posix() for path in suite.rglob("*") if path.is_file() or path.is_symlink()}
@@ -228,7 +247,7 @@ def retain_failure(output, error):
     retained = output / "failure"
     retained.mkdir(exist_ok=True)
     remaining = 64 * 1024**2
-    names = {"run.log", "empty-path.log", "host-report.json", "game-report.json", "shader-window.png", "shader-export-window.png"}
+    names = {"run.log", "empty-path.log", "host-report.json", "game-report.json", "shader-window.png", "shader-export-window.png", "lighting-export-window.png", "lighting-export-window.json"}
     copied = []
     for path in sorted(work.rglob("*")):
         if path.is_symlink() or not path.is_file(): continue
@@ -324,6 +343,21 @@ def verify(args):
         run(command, unrelated, folder / "run.log", check["timeoutSeconds"] + 30)
         report = report_passed(folder / "host-report.json", check["mode"])
         if check["id"] == "shader-gpu": shader_evidence(folder, report)
+        if check["id"] == "lighting-gpu":
+            schema.json_write(folder / "lighting-pixels-verification.json", lighting_pixels(folder / "shader-window.png"))
+        if check["id"] == "lighting-export":
+            receipt = schema.json_read(folder / "lighting-export-verification.json")
+            schema.require(receipt.get("passed") is True and receipt.get("sourceUnchanged") is True and receipt.get("shadeIntensity") == .8 and receipt.get("flowIntensity") == .4, "Lighting authoring/export lifecycle failed")
+            app = Path(receipt["artifact"])
+            launcher = app / "Lighting Game"
+            if args.platform == "macos-arm64": launcher = app / "Contents/MacOS/Lighting Game"
+            if args.platform == "windows-x64": launcher = app / "Lighting Game.exe"
+            screenshot = folder / "lighting-export-window.png"
+            gpu_report = folder / "lighting-export-window.json"
+            run([launcher, "--frames", "30", "--screenshot", screenshot, "--report", gpu_report, "--user-data", folder / "Lighting GPU State"], unrelated, folder / "empty-path.log", 90, clean_environment())
+            result = schema.json_read(gpu_report)
+            schema.require(result.get("passed") is True and result.get("error") is None and result.get("javaRequired") is False, "Exported lighting game failed without external runtimes")
+            schema.json_write(folder / "lighting-export-pixels-verification.json", lighting_pixels(screenshot, exported=True))
         if check["id"] == "shader-export":
             receipt = schema.json_read(folder / "shader-export-verification.json")
             schema.require(receipt.get("passed") is True and receipt.get("sourceUnchanged") is True, "Shader authoring/export lifecycle failed")
@@ -360,7 +394,7 @@ def verify(args):
         retained.mkdir()
         for path in folder.rglob("*"):
             if not path.is_file() or path.is_symlink(): continue
-            if path.name in {"host-report.json", "run.log", "empty-path.log", "game-report.json", "exported-payload-inventory.json", "shader-window.png", "shader-export-window.png", "shader-export-window.json"} or path.name.endswith("verification.json"):
+            if path.name in {"host-report.json", "run.log", "empty-path.log", "game-report.json", "exported-payload-inventory.json", "shader-window.png", "shader-export-window.png", "shader-export-window.json", "lighting-export-window.png", "lighting-export-window.json"} or path.name.endswith("verification.json"):
                 schema.require(path.stat().st_size <= 16 * 1024**2, "Verification evidence file is unexpectedly large")
                 destination = retained / path.relative_to(folder)
                 destination.parent.mkdir(parents=True, exist_ok=True)

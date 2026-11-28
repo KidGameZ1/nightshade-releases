@@ -17,6 +17,9 @@ NATIVE_FEATURE_CHECKS = {
     "shader-gpu": {"type": "nightshade.verification.ShaderGpuVerification", "mode": "gpu", "frames": 30},
     "gameplay-runtime": {"type": "nightshade.verification.GameplayRuntimeVerification", "mode": "test"},
     "shader-export": {"type": "nightshade.verification.ShaderExportVerification", "mode": "run"},
+    "lighting-workflow": {"type": "nightshade.verification.LightingVerification", "mode": "test"},
+    "lighting-gpu": {"type": "nightshade.verification.LightingGpuVerification", "mode": "gpu", "frames": 30},
+    "lighting-export": {"type": "nightshade.verification.LightingExportVerification", "mode": "run"},
     "prefab-workflow": {"type": "nightshade.verification.PrefabWorkflowVerification", "mode": "test"},
 }
 REQUIRED_CHECKS |= NATIVE_FEATURE_CHECKS.keys()
@@ -258,7 +261,7 @@ def validate_checks(root, listed):
         require(item.get("mode") in {"test", "run", "gpu"} and 1 <= item.get("timeoutSeconds", 0) <= 900, "Invalid QA execution mode/timeout")
         if item["id"] in NATIVE_FEATURE_CHECKS:
             require(all(item.get(key) == value for key, value in NATIVE_FEATURE_CHECKS[item["id"]].items()), "Mandatory native feature check contract differs: " + item["id"])
-        require(item.get("mode") != "gpu" or item["id"] == "shader-gpu", "Unknown graphical QA contract")
+        require(item.get("mode") != "gpu" or item["id"] in {"shader-gpu", "lighting-gpu"}, "Unknown graphical QA contract")
         require(item.get("mode") == "gpu" or "frames" not in item, "Only graphical checks accept a frame limit")
         require(item.get("program") in listed and item["program"].startswith("qa/") and item["program"].endswith(".shadebin"), "QA must use a frozen compiled program")
         require(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9.]*", item.get("type", "")), "Invalid QA entry type")
