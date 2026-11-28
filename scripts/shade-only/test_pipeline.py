@@ -110,7 +110,7 @@ class BoundaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary); checks = self.native_checks(root); listed = {"qa/release-checks.shadebin": {}, "qa/fixtures/Audio Tone.wav": {}, "qa/fixtures/UI Tile.png": {}}
             schema.json_write(root / "qa/checks.json", {"formatVersion": 1, "checks": checks})
-            self.assertEqual(len(schema.validate_checks(root, listed)), 54)
+            self.assertEqual(len(schema.validate_checks(root, listed)), 56)
             for identity in schema.NATIVE_FEATURE_CHECKS:
                 schema.json_write(root / "qa/checks.json", {"formatVersion": 1, "checks": [check for check in checks if check["id"] != identity]})
                 with self.subTest(missing=identity), self.assertRaises(schema.InvalidInput): schema.validate_checks(root, listed)

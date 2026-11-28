@@ -466,6 +466,13 @@ def verify(args):
         else:
             run(command, unrelated, folder / "run.log", check["timeoutSeconds"] + 30)
         report = report_passed(folder / "host-report.json", check["mode"], check.get("frames",30))
+        if check["id"] == "game-compiler":
+            schema.require(len(report["tests"]) == 3, "Incremental compilation, cancellation and original-source diagnostics were not exercised")
+        if check["id"] == "code-assistance":
+            receipts = list(folder.glob("code-verification-*/code-assistance-verification.json"))
+            schema.require(len(receipts) == 1, "Missing or ambiguous code assistance receipt")
+            receipt = schema.json_read(receipts[0])
+            schema.require(receipt.get("passed") is True and receipt.get("frontend") == "shade" and len(receipt.get("checks", [])) == 9, "Packaged Shade assistance did not verify unsaved descriptions, incomplete code and stale responses")
         if check["id"] == "export-reliability":
             export_reliability_evidence(folder, args.platform)
         if check["id"] == "hub-install-reliability":
