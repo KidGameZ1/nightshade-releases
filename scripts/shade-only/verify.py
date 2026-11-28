@@ -109,6 +109,30 @@ def png_pixels(path):
     return width, height, channels, rows
 
 
+def ui_export_values(value):
+    schema.require(value.get("passed") is True and value.get("frames") == 6, "Relocated UI game did not finish six input frames")
+    ui = value.get("gameplay", {}).get("ui", {})
+    expected = {"label": ("text", "Volume changed"), "volume": ("value", .75), "other": ("value", .75), "music": ("checked", True), "nickname": ("text", "Nova Ω")}
+    for identity, (field, expected_value) in expected.items():
+        schema.require(ui.get(identity, {}).get(field) == expected_value, "Relocated UI state differs: " + identity + "." + field)
+    menu = [item for item in value.get("behaviors", []) if item.get("type") == "Menu"]
+    schema.require(len(menu) == 1 and menu[0].get("fields", {}).get("clicks") == 1 and menu[0]["fields"].get("worldClicks") == 0, "UI click delivery or gameplay input consumption differs")
+
+
+def ui_pixels(path):
+    width, height, channels, rows = png_pixels(path)
+    schema.require(width >= 640 and height >= 400, "UI export window is too small")
+    scale = min(width / 400, height / 300)
+    ox = (width - 400 * scale) / 2; oy = (height - 300 * scale) / 2
+    samples = []
+    for name, x, y, rgb in (("renamed image asset", 50, 240, (40, 190, 130)), ("canvas panel", 300, 270, (28, 26, 36)), ("independent slider accent", 250, 120, (150, 82, 209))):
+        px = round(ox + x * scale); py = round(oy + y * scale)
+        values = [tuple(rows[py + dy][(px + dx) * channels:(px + dx) * channels + 3]) for dy in (-1, 0, 1) for dx in (-1, 0, 1)]
+        schema.require(all(max(abs(a-b) for a,b in zip(v,rgb)) <= 3 for v in values), "UI rendered pixels differ for " + name + ": " + str(values))
+        samples.append({"property":name,"expectedRgb":rgb,"actualRgb":values[4],"x":px,"y":py})
+    return {"passed":True,"samples":samples,"screenshotSha256":schema.digest(path)}
+
+
 def shader_pixels(path):
     width, height, channels, rows = png_pixels(path)
     schema.require(width >= 640 and height >= 400, "Shader verification window is too small")
@@ -327,7 +351,7 @@ def retain_completed_check(folder, output):
     retained.mkdir(parents=True)
     for path in folder.rglob("*"):
         if not path.is_file() or path.is_symlink(): continue
-        if path.name in {"extension-export-window.png", "extension-export-window.json", "extension-window.log", "host-report.json", "run.log", "empty-path.log", "animation-window.log", "animation-export-window.png", "animation-export-window.json", "controller-window.log", "controller-export-window.png", "controller-export-window.json", "game-report.json", "exported-payload-inventory.json", "shader-window.png", "shader-export-window.png", "shader-export-window.json", "lighting-export-window.png", "lighting-export-window.json", "shadow-export-window.png", "shadow-export-window.json"} or path.name.endswith("verification.json"):
+        if path.name in {"ui-export-window.png", "ui-export-window.json", "ui-window.log", "extension-export-window.png", "extension-export-window.json", "extension-window.log", "host-report.json", "run.log", "empty-path.log", "animation-window.log", "animation-export-window.png", "animation-export-window.json", "controller-window.log", "controller-export-window.png", "controller-export-window.json", "game-report.json", "exported-payload-inventory.json", "shader-window.png", "shader-export-window.png", "shader-export-window.json", "lighting-export-window.png", "lighting-export-window.json", "shadow-export-window.png", "shadow-export-window.json"} or path.name.endswith("verification.json"):
             schema.require(path.stat().st_size <= 16 * 1024**2, "Verification evidence file is unexpectedly large")
             destination = retained / path.relative_to(folder)
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -443,6 +467,21 @@ def verify(args):
             width,height,channels,rows = png_pixels(folder / "shader-window.png")
             colors = {bytes(row[x*channels:x*channels+3]) for row in rows[::4] for x in range(0,width,4)}
             schema.require(width >= 640 and height >= 400 and len(colors) >= 32, "Editor visual fixture produced a blank or undersized image")
+        if check["id"] == "ui-export":
+            receipt = schema.json_read(folder / "ui-export-verification.json")
+            schema.require(receipt.get("passed") is True and receipt.get("runs") == 2 and receipt.get("sourceFree") is True and receipt.get("authoredSceneUnchanged") is True, "UI authoring/export workflow did not finish")
+            app = Path(receipt["artifact"]); launcher = app / "UI Game"
+            if args.platform == "macos-arm64": launcher = app / "Contents/MacOS/UI Game"
+            if args.platform == "windows-x64": launcher = app / "UI Game.exe"
+            state = folder / "No External Runtime"; state.mkdir()
+            schema.json_write(state / "game-verification.json", schema.json_read(folder / "Run 0/game-verification.json"))
+            run([launcher, "--headless", "--until-quit", "--timeout-seconds", "30", "--user-data", state], unrelated, folder / "empty-path.log", 60, clean_environment())
+            for directory in (folder / "Run 0", folder / "Run 1", state): ui_export_values(schema.json_read(directory / "game-report.json"))
+            screenshot = folder / "ui-export-window.png"; graphical = folder / "ui-export-window.json"
+            run([launcher, "--frames", "4", "--screenshot", screenshot, "--report", graphical, "--user-data", folder / "UI GPU State"], unrelated, folder / "ui-window.log", 90, clean_environment())
+            result = schema.json_read(graphical)
+            schema.require(result.get("passed") is True and result.get("error") is None and result.get("javaRequired") is False, "Exported UI game could not render")
+            schema.json_write(folder / "ui-export-pixels-verification.json", ui_pixels(screenshot))
         if check["id"] == "audio-export":
             import wave, math
             receipt = schema.json_read(folder / "audio-export-verification.json")

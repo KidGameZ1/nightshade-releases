@@ -14,6 +14,9 @@ LANGUAGES = ("java", "python", "cpp", "csharp", "lua")
 PROGRAMS = {"hub": "nightshade.hub.Hub", "editor": "nightshade.editor.Editor", "player": "nightshade.player.GamePlayer", "build-worker": "nightshade.tools.GameBuildWorker"}
 REQUIRED_CHECKS = {"hub-project-workflow", "editor-authoring-workflow", "flow-shared-runtime", "core-export-relocation", "five-language-export", "flow-data-compiler", "flow-data-runtime", "data-authoring", "flow-data-canvas", "flow-code-assistance", "language-template-workflow"}
 NATIVE_FEATURE_CHECKS = {
+    "ui-workflow": {"type": "nightshade.verification.GameUiVerification", "mode": "test"},
+    "ui-editor": {"type": "nightshade.verification.GameUiEditorVisual", "mode": "visual", "frames": 4},
+    "ui-export": {"type": "nightshade.verification.GameUiExportVerification", "mode": "run"},
     "export-reliability": {"type": "nightshade.verification.ExportReliabilityVerification", "mode": "run"},
     "audio-workflow": {"type": "nightshade.verification.AudioVerification", "mode": "test"},
     "audio-editor": {"type": "nightshade.verification.AudioEditorVisual", "mode": "visual", "frames": 4},
@@ -289,13 +292,15 @@ def validate_checks(root, listed):
         if item["id"] in NATIVE_FEATURE_CHECKS:
             require(all(item.get(key) == value for key, value in NATIVE_FEATURE_CHECKS[item["id"]].items()), "Mandatory native feature check contract differs: " + item["id"])
         require(item.get("mode") != "gpu" or item["id"] in {"shader-gpu", "lighting-gpu", "shadow-gpu", "shadow-materials-gpu", "shadow-faces-gpu"}, "Unknown graphical QA contract")
-        require(item.get("mode") != "visual" or item["id"] in {"animation-editor", "controller-editor", "extension-editor", "extension-graph", "audio-editor"}, "Unknown visual QA contract")
+        require(item.get("mode") != "visual" or item["id"] in {"animation-editor", "controller-editor", "extension-editor", "extension-graph", "audio-editor", "ui-editor"}, "Unknown visual QA contract")
         require(item.get("mode") in {"gpu", "visual"} or "frames" not in item, "Only graphical checks accept a frame limit")
         require(item.get("program") in listed and item["program"].startswith("qa/") and item["program"].endswith(".shadebin"), "QA must use a frozen compiled program")
         require(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9.]*", item.get("type", "")), "Invalid QA entry type")
         require(isinstance(item.get("fixtureResources", False), bool), "Invalid QA resource fixture flag")
         if item["id"].startswith("audio-"):
             require("qa/fixtures/Audio Tone.wav" in listed,"Audio QA requires its frozen PCM fixture")
+        if item["id"].startswith("ui-"):
+            require("qa/fixtures/UI Tile.png" in listed,"UI QA requires its frozen image fixture")
         if item.get("fixtureResources"):
             require("qa/fixtures/MovementData.nsflow" in listed, "Visual data QA requires its frozen graph fixture")
         require((root / item["program"]).stat().st_size <= MAX_PROGRAM_BYTES, "Compiled QA exceeds the native host's 64 MiB limit: " + item["id"])
