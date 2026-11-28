@@ -14,6 +14,9 @@ LANGUAGES = ("java", "python", "cpp", "csharp", "lua")
 PROGRAMS = {"hub": "nightshade.hub.Hub", "editor": "nightshade.editor.Editor", "player": "nightshade.player.GamePlayer", "build-worker": "nightshade.tools.GameBuildWorker"}
 REQUIRED_CHECKS = {"hub-project-workflow", "editor-authoring-workflow", "flow-shared-runtime", "core-export-relocation", "five-language-export", "flow-data-compiler", "flow-data-runtime", "data-authoring", "flow-data-canvas", "flow-code-assistance", "language-template-workflow"}
 NATIVE_FEATURE_CHECKS = {
+    "animation-controller": {"type": "nightshade.verification.AnimationControllerVerification", "mode": "test"},
+    "controller-editor": {"type": "nightshade.verification.AnimationControllerVisual", "mode": "visual", "frames": 4},
+    "controller-export": {"type": "nightshade.verification.AnimationControllerExportVerification", "mode": "run"},
     "animation-workflow": {"type": "nightshade.verification.AnimationVerification", "mode": "test"},
     "animation-editor": {"type": "nightshade.verification.AnimationEditorVisual", "mode": "visual", "frames": 4},
     "animation-export": {"type": "nightshade.verification.AnimationExportVerification", "mode": "run"},
@@ -278,7 +281,7 @@ def validate_checks(root, listed):
         if item["id"] in NATIVE_FEATURE_CHECKS:
             require(all(item.get(key) == value for key, value in NATIVE_FEATURE_CHECKS[item["id"]].items()), "Mandatory native feature check contract differs: " + item["id"])
         require(item.get("mode") != "gpu" or item["id"] in {"shader-gpu", "lighting-gpu", "shadow-gpu", "shadow-materials-gpu", "shadow-faces-gpu"}, "Unknown graphical QA contract")
-        require(item.get("mode") != "visual" or item["id"] == "animation-editor", "Unknown visual QA contract")
+        require(item.get("mode") != "visual" or item["id"] in {"animation-editor", "controller-editor"}, "Unknown visual QA contract")
         require(item.get("mode") in {"gpu", "visual"} or "frames" not in item, "Only graphical checks accept a frame limit")
         require(item.get("program") in listed and item["program"].startswith("qa/") and item["program"].endswith(".shadebin"), "QA must use a frozen compiled program")
         require(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9.]*", item.get("type", "")), "Invalid QA entry type")
