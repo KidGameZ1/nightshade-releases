@@ -57,6 +57,17 @@ def export_reliability_evidence(folder, target):
     return receipt
 
 
+def installation_reliability_evidence(folder, target):
+    receipt = schema.json_read(Path(folder) / "installation-reliability-verification.json")
+    schema.require(receipt.get("passed") is True and receipt.get("platform") == target, "Installation reliability did not finish on the native target")
+    schema.require(receipt.get("unitChecks") == 10 and receipt.get("workerChecks") == 1 and receipt.get("waitingStatusObserved") is True, "Installation preservation, scheduling, cancellation or Hub waiting status was not exercised")
+    expected = 4 if target == "windows-x64" else 0
+    schema.require(receipt.get("windowsLockChecks") == expected, "Required native Windows installation lock cases did not execute")
+    if expected:
+        schema.require(receipt.get("framesWhileLocked", 0) > 10, "Installation retries blocked updates")
+    return receipt
+
+
 def check_command(check, editor, inputs, project, resources, folder):
     command = [editor, "--app", inputs / check["program"], "--type", check["type"], "--project", project, "--resources", resources, "--user-data", folder, "--report", folder / "host-report.json"]
     if check["mode"] in {"gpu", "visual"}:
@@ -444,9 +455,12 @@ def verify(args):
         if check["id"] == "export-reliability":
             project = folder / "Lock Fixture"; project.mkdir()
             schema.json_write(project / "export-reliability-fixture.json", {"program":str(input_root / check["program"])})
+        if check["id"] == "hub-install-reliability":
+            project = folder / "Lock Fixture"; project.mkdir()
+            schema.json_write(project / "installation-reliability-fixture.json", {"program":str(input_root / check["program"])})
         check_resources=fixture_resources if check.get("fixtureResources") else resources
         command = check_command(check, editor, input_root, project, check_resources, folder)
-        if check["id"] == "export-reliability":
+        if check["id"] in {"export-reliability", "hub-install-reliability", "hub-update-installation"}:
             with export_locks.ExportLocks(project, folder):
                 run(command, unrelated, folder / "run.log", check["timeoutSeconds"] + 30)
         else:
@@ -454,10 +468,15 @@ def verify(args):
         report = report_passed(folder / "host-report.json", check["mode"], check.get("frames",30))
         if check["id"] == "export-reliability":
             export_reliability_evidence(folder, args.platform)
+        if check["id"] == "hub-install-reliability":
+            installation_reliability_evidence(folder, args.platform)
         if check["id"] == "hub-recovery-process":
             fields = report.get("fields", {})
             schema.require(fields.get("crossProcessLeaseVerified") is True and fields.get("phase") == 6 and fields.get("child") == -1 and fields.get("service", {}).get("handle") == -1, "Packaged Editor/Hub recovery process workflow did not complete")
         if check["id"] == "hub-update-installation":
+            if args.platform == "windows-x64":
+                fields = report.get("fields", {})
+                schema.require(fields.get("phase") == 4 and fields.get("framesWhileLocked", 0) > 10 and fields.get("worker", {}).get("promotion", {}).get("attempts", 0) >= 4, "The actual Hub installation did not recover from a held native directory lock")
             installed = schema.json_read(folder / "result.json")
             schema.require(installed.get("ok") is True and installed.get("state") == "installed", "Managed native update installation failed")
             for label in ("editor", "hub"):

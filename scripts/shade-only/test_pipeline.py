@@ -68,6 +68,20 @@ class BoundaryTests(unittest.TestCase):
                 with self.subTest(key=key), self.assertRaises(schema.InvalidInput):
                     verify.export_reliability_evidence(folder, "windows-x64")
 
+    def test_installation_reliability_requires_native_locks_and_responsive_worker(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            receipt = dict(passed=True, platform="windows-x64", unitChecks=10, workerChecks=1, windowsLockChecks=4, framesWhileLocked=30, waitingStatusObserved=True)
+            path = folder / "installation-reliability-verification.json"
+            schema.json_write(path, receipt)
+            self.assertTrue(verify.installation_reliability_evidence(folder, "windows-x64")["passed"])
+            for key, value in [("unitChecks", 0), ("workerChecks", 0), ("windowsLockChecks", 0), ("framesWhileLocked", 1), ("waitingStatusObserved", False), ("platform", "linux-x64"), ("passed", False)]:
+                schema.json_write(path, dict(receipt, **{key:value}))
+                with self.subTest(key=key), self.assertRaises(schema.InvalidInput):
+                    verify.installation_reliability_evidence(folder, "windows-x64")
+            schema.json_write(path, dict(receipt, platform="macos-arm64", windowsLockChecks=0, framesWhileLocked=0))
+            self.assertTrue(verify.installation_reliability_evidence(folder, "macos-arm64")["passed"])
+
     def test_failed_native_check_retains_diagnostics_without_project_payload(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary); work = root / "work"; output = root / "evidence"
@@ -96,7 +110,7 @@ class BoundaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary); checks = self.native_checks(root); listed = {"qa/release-checks.shadebin": {}, "qa/fixtures/Audio Tone.wav": {}, "qa/fixtures/UI Tile.png": {}}
             schema.json_write(root / "qa/checks.json", {"formatVersion": 1, "checks": checks})
-            self.assertEqual(len(schema.validate_checks(root, listed)), 53)
+            self.assertEqual(len(schema.validate_checks(root, listed)), 54)
             for identity in schema.NATIVE_FEATURE_CHECKS:
                 schema.json_write(root / "qa/checks.json", {"formatVersion": 1, "checks": [check for check in checks if check["id"] != identity]})
                 with self.subTest(missing=identity), self.assertRaises(schema.InvalidInput): schema.validate_checks(root, listed)

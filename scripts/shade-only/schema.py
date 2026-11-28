@@ -44,6 +44,7 @@ NATIVE_FEATURE_CHECKS = {
     "hub-recovery-process": {"type": "nightshade.hub.RecoveryProcessVerification", "mode": "run"},
     "hub-update-policy": {"type": "nightshade.hub.UpdatePolicyVerification", "mode": "test"},
     "hub-update-installation": {"type": "nightshade.hub.UpdateInstallVerification", "mode": "run"},
+    "hub-install-reliability": {"type": "nightshade.hub.UpdatePromotionVerification", "mode": "run"},
     "shader-gpu": {"type": "nightshade.verification.ShaderGpuVerification", "mode": "gpu", "frames": 30},
     "gameplay-runtime": {"type": "nightshade.verification.GameplayRuntimeVerification", "mode": "test"},
     "shader-export": {"type": "nightshade.verification.ShaderExportVerification", "mode": "run"},
