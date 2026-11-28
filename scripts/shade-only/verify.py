@@ -28,14 +28,14 @@ def run(argv, cwd, log, timeout, environment=None):
         raise
 
 
-def report_passed(path, mode):
+def report_passed(path, mode, frames=30):
     value = schema.json_read(path)
     schema.require(value.get("error") is None, "Native application reported an error: " + str(value.get("error")))
     if mode == "test":
         schema.require(value["passed"] is True, "Compiled native check did not pass")
         schema.require(isinstance(value.get("tests"), list) and len(value["tests"]) > 0 and all(test.get("passed") is True for test in value["tests"]), "Compiled test type ran no successful checks")
     elif mode == "gpu":
-        schema.require(value.get("passed") is True and value.get("stopped") is True and value.get("frames", 0) >= 30, "Native shader window did not finish its bounded render run")
+        schema.require(value.get("passed") is True and value.get("stopped") is True and value.get("frames", 0) >= frames, "Native shader window did not finish its bounded render run")
         schema.require(value.get("fields", {}).get("checked") is True, "Native shader compiler check did not execute")
     else:
         schema.require(value.get("fields", {}).get("passed") is True, "Compiled lifecycle check did not report completion")
@@ -148,6 +148,31 @@ def lighting_pixels(path, exported=False):
     return {"passed": True, "samples": samples, "screenshotSha256": schema.digest(path)}
 
 
+def shadow_pixels(path, group=0, exported=False):
+    width,height,channels,rows=png_pixels(path)
+    schema.require(width>=640 and height>=400, "Shadow verification window is too small")
+    expected = ((26,185,26,122,26,122), (185,185,185,185,185,105), (26,26,26,26,26,26))[group]
+    labels = (("directional shadow","directional disabled","point shadow","point disabled","spot shadow","spot disabled"), ("casting disabled","receiving disabled","alpha cutoff","moving caster","vertex deformation","half strength"), ("point -Z","point -X","point +Z","point +X","point +Y","point -Y"))[group]
+    samples=[]
+    count=1 if exported else 6
+    for i in range(count):
+        x=round(width/2) if exported else round((i%3+.5)*width/3)
+        y=round(height/2) if exported else round((i//3+.5)*height/2)
+        value=26 if exported else expected[i]
+        pixels=[tuple(rows[y+dy][(x+dx)*channels:(x+dx)*channels+3]) for dy in (-1,0,1) for dx in (-1,0,1)]
+        schema.require(all(all(abs(c-value)<=3 for c in rgb) for rgb in pixels), "Shadow pixels differ for "+labels[i]+": "+str(pixels))
+        samples.append({"property":labels[i],"expectedRgb":[value]*3,"actualRgb":pixels[4]})
+        if not exported:
+            hud_y=round((i//3+1)*height/2-10*height/700)
+            rgb=tuple(rows[hud_y][x*channels:x*channels+3])
+            schema.require(max(abs(a-b) for a,b in zip(rgb,(51,178,229)))<=3,"Shadows affected HUD: "+str(rgb))
+    if group==1 and not exported:
+        row=rows[round(height*.75)]
+        edge=[tuple(row[x*channels:x*channels+3]) for x in range(round(width*(2+.40)/3),round(width*(2+.60)/3))]
+        schema.require(any(110<rgb[0]<180 and max(rgb)-min(rgb)<=1 for rgb in edge),"Soft shadow edge has no filtered intermediate pixels")
+    return {"passed":True,"samples":samples,"screenshotSha256":schema.digest(path)}
+
+
 def payload_inventory(suite, inventory):
     listed = schema.inventory(inventory)
     actual = {path.relative_to(suite).as_posix() for path in suite.rglob("*") if path.is_file() or path.is_symlink()}
@@ -247,7 +272,7 @@ def retain_failure(output, error):
     retained = output / "failure"
     retained.mkdir(exist_ok=True)
     remaining = 64 * 1024**2
-    names = {"run.log", "empty-path.log", "host-report.json", "game-report.json", "shader-window.png", "shader-export-window.png", "lighting-export-window.png", "lighting-export-window.json"}
+    names = {"run.log", "empty-path.log", "host-report.json", "game-report.json", "shader-window.png", "shader-export-window.png", "lighting-export-window.png", "lighting-export-window.json", "shadow-export-window.png", "shadow-export-window.json"}
     copied = []
     for path in sorted(work.rglob("*")):
         if path.is_symlink() or not path.is_file(): continue
@@ -341,8 +366,22 @@ def verify(args):
         check_resources=fixture_resources if check.get("fixtureResources") else resources
         command = check_command(check, editor, input_root, project, check_resources, folder)
         run(command, unrelated, folder / "run.log", check["timeoutSeconds"] + 30)
-        report = report_passed(folder / "host-report.json", check["mode"])
+        report = report_passed(folder / "host-report.json", check["mode"], check.get("frames",30))
         if check["id"] == "shader-gpu": shader_evidence(folder, report)
+        if check["id"] in ("shadow-gpu","shadow-materials-gpu","shadow-faces-gpu"):
+            group=("shadow-gpu","shadow-materials-gpu","shadow-faces-gpu").index(check["id"])
+            schema.json_write(folder / "shadow-pixels-verification.json", shadow_pixels(folder / "shader-window.png", group))
+        if check["id"] == "shadow-export":
+            receipt=schema.json_read(folder / "shadow-export-verification.json")
+            schema.require(receipt.get("passed") is True and receipt.get("sourceUnchanged") is True and receipt.get("shadeShadows") is True and receipt.get("flowShadows") is True,"Shadow authoring/export lifecycle failed")
+            app=Path(receipt["artifact"]);launcher=app/"Shadow Game"
+            if args.platform=="macos-arm64":launcher=app/"Contents/MacOS/Shadow Game"
+            if args.platform=="windows-x64":launcher=app/"Shadow Game.exe"
+            screenshot=folder/"shadow-export-window.png";gpu_report=folder/"shadow-export-window.json"
+            run([launcher,"--frames","4","--screenshot",screenshot,"--report",gpu_report,"--user-data",folder/"Shadow GPU State"],unrelated,folder/"empty-path.log",90,clean_environment())
+            result=schema.json_read(gpu_report)
+            schema.require(result.get("passed") is True and result.get("error") is None and result.get("javaRequired") is False,"Exported shadow game failed without external runtimes")
+            schema.json_write(folder/"shadow-export-pixels-verification.json",shadow_pixels(screenshot,exported=True))
         if check["id"] == "lighting-gpu":
             schema.json_write(folder / "lighting-pixels-verification.json", lighting_pixels(folder / "shader-window.png"))
         if check["id"] == "lighting-export":
@@ -394,7 +433,7 @@ def verify(args):
         retained.mkdir()
         for path in folder.rglob("*"):
             if not path.is_file() or path.is_symlink(): continue
-            if path.name in {"host-report.json", "run.log", "empty-path.log", "game-report.json", "exported-payload-inventory.json", "shader-window.png", "shader-export-window.png", "shader-export-window.json", "lighting-export-window.png", "lighting-export-window.json"} or path.name.endswith("verification.json"):
+            if path.name in {"host-report.json", "run.log", "empty-path.log", "game-report.json", "exported-payload-inventory.json", "shader-window.png", "shader-export-window.png", "shader-export-window.json", "lighting-export-window.png", "lighting-export-window.json", "shadow-export-window.png", "shadow-export-window.json"} or path.name.endswith("verification.json"):
                 schema.require(path.stat().st_size <= 16 * 1024**2, "Verification evidence file is unexpectedly large")
                 destination = retained / path.relative_to(folder)
                 destination.parent.mkdir(parents=True, exist_ok=True)
