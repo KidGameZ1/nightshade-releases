@@ -1,0 +1,89 @@
+# Only compiled inputs and release orchestration belong in the downloads repository.
+# This workflow retains candidate artifacts; it never publishes a stable release.
+name: Shade-only native packages
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Frozen candidate version (no default and no automatic version bump)
+        required: true
+      phase:
+        type: choice
+        options: [package-and-verify, package, verify]
+        required: true
+      input_hashes:
+        description: JSON object mapping macos-arm64, windows-x64, linux-x64 to frozen input SHA-256
+        required: true
+permissions:
+  contents: write # Draft-asset read access; the scripts contain no release upload/publish operation.
+jobs:
+  native:
+    name: Shade ${{ inputs.phase }} ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: macos-arm64
+          - runner: windows-2025
+            platform: windows-x64
+          - runner: ubuntu-24.04
+            platform: linux-x64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-dotnet@v6
+        if: inputs.phase != 'package'
+        with:
+          dotnet-version: '9.0.202'
+          check-latest: false
+      - name: Install native Linux verification prerequisites
+        if: runner.os == 'Linux' && inputs.phase != 'package'
+        run: sudo apt-get update && sudo apt-get install -y clang xvfb libgl1-mesa-dri libglx-mesa0 libx11-6 libxi6 libxrandr2 libxinerama1 libxcursor1 libasound2t64
+      - name: Install Windows software OpenGL for verification
+        if: runner.os == 'Windows' && inputs.phase != 'package'
+        uses: ssciwr/setup-mesa-dist-win@2dfeaebfa514f74c2b8cd8d27108c31486d33e72
+        with:
+          version: '26.0.3'
+          build-type: release-msvc
+          deployment-choice: '1'
+      - name: Install compatible official Windows C++ compiler
+        if: runner.os == 'Windows' && inputs.phase != 'package'
+        shell: pwsh
+        run: ./scripts/shade-only/windows-cxx.ps1
+      - name: Native packaging or exact-package verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NIGHTSHADE_INPUT_HASHES: ${{ inputs.input_hashes }}
+          NIGHTSHADE_PHASE: ${{ inputs.phase }}
+          NIGHTSHADE_VERSION: ${{ inputs.version }}
+          NIGHTSHADE_PLATFORM: ${{ matrix.platform }}
+          NIGHTSHADE_REPOSITORY: ${{ github.repository }}
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          WGL_DISABLE_ERROR_DIALOGS: '1'
+        shell: python
+        run: |
+          import os, subprocess, sys
+          command = [sys.executable, 'scripts/shade-only/ci.py', '--phase', os.environ['NIGHTSHADE_PHASE'], '--version', os.environ['NIGHTSHADE_VERSION'], '--platform', os.environ['NIGHTSHADE_PLATFORM'], '--repository', os.environ['NIGHTSHADE_REPOSITORY']]
+          if sys.platform.startswith('linux') and os.environ['NIGHTSHADE_PHASE'] != 'package':
+              command = ['xvfb-run', '-a', '-s', '-screen 0 1440x900x24', *command]
+          subprocess.run(command, check=True)
+      - name: Retain packages and compact verification evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Nightshade-Shade-${{ inputs.version }}-${{ matrix.platform }}-${{ inputs.phase }}
+          path: |
+            output/installers/
+            output/evidence/
+            !output/evidence/.work/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

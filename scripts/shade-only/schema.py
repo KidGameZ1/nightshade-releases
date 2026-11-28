@@ -12,9 +12,22 @@ import zipfile
 PLATFORMS = ("macos-arm64", "windows-x64", "linux-x64")
 LANGUAGES = ("java", "python", "cpp", "csharp", "lua")
 PROGRAMS = {"hub": "nightshade.hub.Hub", "editor": "nightshade.editor.Editor", "player": "nightshade.player.GamePlayer", "build-worker": "nightshade.tools.GameBuildWorker"}
-REQUIRED_CHECKS = {"hub-project-workflow", "editor-authoring-workflow", "flow-shared-runtime", "core-export-relocation", "five-language-export"}
+REQUIRED_CHECKS = {"hub-project-workflow", "editor-authoring-workflow", "flow-shared-runtime", "core-export-relocation", "five-language-export", "flow-data-compiler", "flow-data-runtime", "data-authoring", "flow-data-canvas", "flow-code-assistance", "language-template-workflow"}
+NATIVE_FEATURE_CHECKS = {
+    "shader-gpu": {"type": "nightshade.verification.ShaderGpuVerification", "mode": "gpu", "frames": 30},
+    "gameplay-runtime": {"type": "nightshade.verification.GameplayRuntimeVerification", "mode": "test"},
+    "shader-export": {"type": "nightshade.verification.ShaderExportVerification", "mode": "run"},
+}
+REQUIRED_CHECKS |= NATIVE_FEATURE_CHECKS.keys()
 MAX_ARCHIVE_BYTES = 2 * 1024**3
+MAX_PROGRAM_BYTES = 64 * 1024**2
 MAX_FILES = 50000
+ORIGINAL_LOGO_SHA256 = {
+    "hub.png":"eacecbe9141484c34473cdeeec531b89a123f911503dfd656e9feac9377cd5d0",
+    "hub-transparent.png":"73fcafca80057bf53262990ffe541403aa7128659848acab3f47056b77fdb2ad",
+    "studio.png":"f3fd08194b85070796b8511bfbb3091200588f61838147900c15148e501769c1",
+    "studio-transparent.png":"fdedeb9ece524d27033cd5ea53ad5d328b00d1bd9bb7d5d9232ab985f6f6befe",
+}
 
 
 class InvalidInput(ValueError):
@@ -217,9 +230,12 @@ def validate_inputs(root, target=None, expected_version=None):
     required |= {"programs/" + name + ".shadebin" for name in PROGRAMS}
     required |= {"branding/" + name for name in ("hub.png", "hub-transparent.png", "studio.png", "studio-transparent.png")}
     require(required <= set(listed), "Required native/program/QA input is absent")
+    for name, expected in ORIGINAL_LOGO_SHA256.items():
+        require(digest(root/"branding"/name)==expected,"The creator's original logo bytes must remain unchanged: "+name)
     for name in ("shade", "shade-desktop"):
         require(native_architecture(root / ("native/" + name + suffix)) == target, "Native input executable architecture differs")
     for name, entry_type in PROGRAMS.items():
+        require((root / ("programs/" + name + ".shadebin")).stat().st_size <= MAX_PROGRAM_BYTES, "Compiled application exceeds the native host's 64 MiB limit: " + name)
         ir = json_read(root / ("programs/" + name + ".shadebin"))
         require(ir.get("format_version") == 1 and entry_type in ir.get("types", {}), "Wrong compiled application entry point: " + name)
         require(not ({"sources", "source_files", "files"} & set(ir)), "Compiled IR unexpectedly contains source files")
@@ -228,14 +244,27 @@ def validate_inputs(root, target=None, expected_version=None):
         if listed[name]["role"] == "optional-provider":
             selected.append(provider(root / name, target)["language"])
     require(sorted(selected) == sorted(LANGUAGES), "Exactly five separate optional language packages are required")
+    validate_checks(root, listed)
+    return meta
+
+
+def validate_checks(root, listed):
     checks = json_read(root / "qa/checks.json")
     require(checks.get("formatVersion") == 1 and isinstance(checks.get("checks"), list), "Invalid compiled QA contract")
     ids = [check_identifier(item.get("id")) for item in checks["checks"]]
     require(len(ids) == len(set(ids)) and REQUIRED_CHECKS <= set(ids), "Mandatory native release checks are missing")
     for item in checks["checks"]:
-        require(item.get("mode") in {"test", "run"} and 1 <= item.get("timeoutSeconds", 0) <= 900, "Invalid QA execution mode/timeout")
+        require(item.get("mode") in {"test", "run", "gpu"} and 1 <= item.get("timeoutSeconds", 0) <= 900, "Invalid QA execution mode/timeout")
+        if item["id"] in NATIVE_FEATURE_CHECKS:
+            require(all(item.get(key) == value for key, value in NATIVE_FEATURE_CHECKS[item["id"]].items()), "Mandatory native feature check contract differs: " + item["id"])
+        require(item.get("mode") != "gpu" or item["id"] == "shader-gpu", "Unknown graphical QA contract")
+        require(item.get("mode") == "gpu" or "frames" not in item, "Only graphical checks accept a frame limit")
         require(item.get("program") in listed and item["program"].startswith("qa/") and item["program"].endswith(".shadebin"), "QA must use a frozen compiled program")
         require(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9.]*", item.get("type", "")), "Invalid QA entry type")
+        require(isinstance(item.get("fixtureResources", False), bool), "Invalid QA resource fixture flag")
+        if item.get("fixtureResources"):
+            require("qa/fixtures/MovementData.nsflow" in listed, "Visual data QA requires its frozen graph fixture")
+        require((root / item["program"]).stat().st_size <= MAX_PROGRAM_BYTES, "Compiled QA exceeds the native host's 64 MiB limit: " + item["id"])
         qa_program = json_read(root / item["program"])
         require(qa_program.get("format_version") == 1 and item["type"] in qa_program.get("types", {}), "QA entry point is missing from its frozen compiled program")
-    return meta
+    return checks["checks"]
