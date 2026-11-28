@@ -14,6 +14,9 @@ LANGUAGES = ("java", "python", "cpp", "csharp", "lua")
 PROGRAMS = {"hub": "nightshade.hub.Hub", "editor": "nightshade.editor.Editor", "player": "nightshade.player.GamePlayer", "build-worker": "nightshade.tools.GameBuildWorker"}
 REQUIRED_CHECKS = {"hub-project-workflow", "editor-authoring-workflow", "flow-shared-runtime", "core-export-relocation", "five-language-export", "flow-data-compiler", "flow-data-runtime", "data-authoring", "flow-data-canvas", "flow-code-assistance", "language-template-workflow"}
 NATIVE_FEATURE_CHECKS = {
+    "audio-workflow": {"type": "nightshade.verification.AudioVerification", "mode": "test"},
+    "audio-editor": {"type": "nightshade.verification.AudioEditorVisual", "mode": "visual", "frames": 4},
+    "audio-export": {"type": "nightshade.verification.AudioExportVerification", "mode": "run"},
     "extension-workflow": {"type": "nightshade.verification.ExtensionVerification", "mode": "test"},
     "extension-editor": {"type": "nightshade.verification.ExtensionEditorVisual", "mode": "visual", "frames": 4},
     "extension-graph": {"type": "nightshade.verification.ExtensionGraphVisual", "mode": "visual", "frames": 4},
@@ -181,7 +184,7 @@ def allowed_input_path(name, target):
         return "notice"
     if name == "qa/checks.json" or re.fullmatch(r"qa/[a-z0-9-]+\.shadebin", name):
         return "verification"
-    if name.startswith("qa/fixtures/") and PurePosixPath(name).suffix in {".json", ".nshade", ".nsscene", ".nsmeta", ".nstype", ".nsflow", ".png"}:
+    if name.startswith("qa/fixtures/") and PurePosixPath(name).suffix in {".json", ".nshade", ".nsscene", ".nsmeta", ".nstype", ".nsflow", ".png", ".wav"}:
         return "public-fixture"
     if re.fullmatch(r"providers/Nightshade-[A-Za-z]+-[0-9.]+-" + re.escape(target) + r"\.nslanguage", name):
         return "optional-provider"
@@ -285,11 +288,13 @@ def validate_checks(root, listed):
         if item["id"] in NATIVE_FEATURE_CHECKS:
             require(all(item.get(key) == value for key, value in NATIVE_FEATURE_CHECKS[item["id"]].items()), "Mandatory native feature check contract differs: " + item["id"])
         require(item.get("mode") != "gpu" or item["id"] in {"shader-gpu", "lighting-gpu", "shadow-gpu", "shadow-materials-gpu", "shadow-faces-gpu"}, "Unknown graphical QA contract")
-        require(item.get("mode") != "visual" or item["id"] in {"animation-editor", "controller-editor", "extension-editor", "extension-graph"}, "Unknown visual QA contract")
+        require(item.get("mode") != "visual" or item["id"] in {"animation-editor", "controller-editor", "extension-editor", "extension-graph", "audio-editor"}, "Unknown visual QA contract")
         require(item.get("mode") in {"gpu", "visual"} or "frames" not in item, "Only graphical checks accept a frame limit")
         require(item.get("program") in listed and item["program"].startswith("qa/") and item["program"].endswith(".shadebin"), "QA must use a frozen compiled program")
         require(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9.]*", item.get("type", "")), "Invalid QA entry type")
         require(isinstance(item.get("fixtureResources", False), bool), "Invalid QA resource fixture flag")
+        if item["id"].startswith("audio-"):
+            require("qa/fixtures/Audio Tone.wav" in listed,"Audio QA requires its frozen PCM fixture")
         if item.get("fixtureResources"):
             require("qa/fixtures/MovementData.nsflow" in listed, "Visual data QA requires its frozen graph fixture")
         require((root / item["program"]).stat().st_size <= MAX_PROGRAM_BYTES, "Compiled QA exceeds the native host's 64 MiB limit: " + item["id"])

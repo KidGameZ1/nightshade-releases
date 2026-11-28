@@ -422,6 +422,29 @@ def verify(args):
             width,height,channels,rows = png_pixels(folder / "shader-window.png")
             colors = {bytes(row[x*channels:x*channels+3]) for row in rows[::4] for x in range(0,width,4)}
             schema.require(width >= 640 and height >= 400 and len(colors) >= 32, "Editor visual fixture produced a blank or undersized image")
+        if check["id"] == "audio-export":
+            import wave, math
+            receipt = schema.json_read(folder / "audio-export-verification.json")
+            schema.require(receipt.get("passed") is True and receipt.get("runs") == 2 and receipt.get("sourceFree") is True and receipt.get("authoredSceneUnchanged") is True, "Audio authoring/export workflow did not finish")
+            app=Path(receipt["artifact"]); launcher=app/"Audio Game"
+            if args.platform=="macos-arm64": launcher=app/"Contents/MacOS/Audio Game"
+            if args.platform=="windows-x64": launcher=app/"Audio Game.exe"
+            state=folder/"No External Runtime";state.mkdir()
+            schema.json_write(state/"game-verification.json",{"deltaSeconds":0.25,"frames":3,"captureAudio":True})
+            run([launcher,"--headless","--until-quit","--timeout-seconds","30","--user-data",state],unrelated,folder/"empty-path.log",60,clean_environment())
+            final=schema.json_read(state/"game-report.json")
+            schema.require(final.get("passed") is True and final["behaviors"][0]["fields"]["finished"]==1 and final["audioCapture"]["frames"]==36000,"Relocated audio behavior differs without external runtimes")
+            captures=[]
+            for capture in [folder/"Run 0/Audio Capture.wav",folder/"Run 1/Audio Capture.wav",state/"Audio Capture.wav"]:
+                with wave.open(str(capture),"rb") as wav:
+                    schema.require(wav.getnchannels()==2 and wav.getsampwidth()==2 and wav.getframerate()==48000 and wav.getnframes()==36000,"Unexpected exported PCM format")
+                    samples=list(struct.iter_unpack("<hh",wav.readframes(36000)))
+                sums=[sum(frame[c]**2 for frame in samples) for c in (0,1)];ratio=math.sqrt(sums[0]/max(1,sums[1]))
+                schema.require(sums[0]>1000000 and abs(ratio-4)<0.01,"Exported stereo channels differ from independent Shade/Flow source gains")
+                schema.require(all(l==0 and r==0 for l,r in samples[25000:]),"A completed audio source kept producing samples")
+                captures.append({"path":str(capture.relative_to(folder)),"sha256":schema.digest(capture),"frames":len(samples),"leftRightRatio":ratio})
+            schema.require(len({c["sha256"] for c in captures})==1,"Fresh exported audio runs produced different PCM")
+            schema.json_write(folder/"pcm-verification.json",{"passed":True,"captures":captures,"hardwarePlaybackVerified":False})
         if check["id"] == "extension-export":
             receipt = schema.json_read(folder / "extension-export-verification.json")
             schema.require(receipt.get("passed") is True and receipt.get("runs") == 2 and receipt.get("authoredSceneUnchanged") is True and receipt.get("sourceFree") is True, "Plugin authoring/export workflow did not finish")
