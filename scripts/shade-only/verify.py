@@ -485,9 +485,12 @@ def verify(args):
                 schema.require(final["gameplay"]["characters"][index]["grounded"] is True, "Exported character did not land")
             schema.require(final["behaviors"][0]["fields"]["jumps"] == 1, "Exported Shade jump did not execute")
             screenshot=folder/"character-export-window.png"; graphical=folder/"character-export-window.json"
-            run([launcher,"--frames","60","--screenshot",screenshot,"--report",graphical,"--user-data",folder/"Character GPU State"],unrelated,folder/"character-window.log",90,clean_environment())
+            run([launcher,"--frames","4","--screenshot",screenshot,"--report",graphical,"--user-data",folder/"Character GPU State"],unrelated,folder/"character-window.log",90,clean_environment())
             result=schema.json_read(graphical)
             schema.require(result.get("passed") is True and result.get("error") is None and result.get("javaRequired") is False and screenshot.stat().st_size>2048,"Exported character game could not render")
+            width,height,channels,rows=png_pixels(screenshot)
+            character_pixels=sum(1 for row in rows for x in range(width) if row[x*channels]>row[x*channels+1]+30 and row[x*channels+2]>row[x*channels]+20)
+            schema.require(character_pixels>20,"Character screenshot contains no visible controller visual")
         if check["id"] == "physics-export":
             receipt = schema.json_read(folder / "physics-export-verification.json")
             schema.require(receipt.get("passed") is True and receipt.get("runs") == 2 and receipt.get("playRuns") == 2 and receipt.get("authoredSceneUnchanged") is True and receipt.get("sourceFree") is True, "Physics Play/export workflow did not finish")
