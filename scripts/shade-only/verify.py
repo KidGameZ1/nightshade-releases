@@ -270,7 +270,7 @@ def frozen_payload(suite, inputs, target):
             import plistlib
             info = plistlib.loads((launcher.parent.parent / "Info.plist").read_bytes())
             schema.require(info.get("CFBundleIconFile") == "nightshade.icns" and schema.digest(resources / "nightshade.icns") == schema.digest(inputs / "branding/nightshade.icns"), "Application bundle icon differs from the supplied ICNS")
-        names=["hub"] if label=="Hub" else ["editor","player","build-worker"]
+        names=["hub"] if label=="Hub" else ["editor","player","build-worker","compiler"]
         for name in names:
             schema.require(schema.digest(resources/(name+".shadebin"))==schema.digest(inputs/("programs/"+name+".shadebin")),"Packaged compiled program differs from frozen input: "+name)
         for folder in ("branding","notices"):

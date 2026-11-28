@@ -62,12 +62,25 @@ def assemble(inputs, suite, meta):
         shutil.copy2(inputs / ("native/shade-desktop" + suffix), launcher)
         launcher.chmod(0o755)
         if target == "windows-x64": executable_icon(inputs, launcher)
-        names = ["hub"] if label == "Hub" else ["editor", "player", "build-worker"]
+        names = ["hub"] if label == "Hub" else ["editor", "player", "build-worker", "compiler"]
         for name in names:
             shutil.copy2(inputs / ("programs/" + name + ".shadebin"), resources / (name + ".shadebin"))
         schema.json_write(resources / "nightshade-app.json", {"formatVersion": 1, "program": label.lower() + ".shadebin", "type": schema.PROGRAMS[label.lower()], "resources": ".", "icon": "branding/hub.png"})
         schema.json_write(resources / "nightshade-version.json", {"version": version, "platform": target, "language": "shade"})
         if label == "Editor":
+            (resources / "compiler-usage.txt").write_text(
+                "Shade-authored compiler preview (native-0.1)\n\n"
+                "compiler.shadebin is produced by two self-compilation generations.\n"
+                "The default Play, Export and autocomplete clients still use the bootstrap API.\n\n"
+                "Write a UTF-8 request JSON with sources: [{path: absolute source path, label: optional diagnostic filename}] and output: absolute artifact path.\n"
+                "Use proper quoted JSON keys/strings. Create the output parent directory first.\n"
+                "Launch this native Editor executable with:\n"
+                "  --app <absolute resources/compiler.shadebin> --type shade.compiler.CompilerDriver\n"
+                "  --project <absolute request.json> --user-data <isolated compiler state folder>\n"
+                "  --headless --until-quit --fuel 100000000 --depth 512 --timeout-seconds 550\n\n"
+                "The state folder's compiler-result.json reports success, diagnostics, types and output.\n"
+                "Rejected compilation preserves previous output. The emitted IR runs without compiler/source files.\n"
+                "No Java, Python or external language compiler is used by this frontend.\n", encoding="utf-8")
             (resources / "bin").mkdir()
             shutil.copy2(inputs / ("native/shade" + suffix), resources / "bin" / ("shade" + suffix))
             (resources / "bin" / ("shade" + suffix)).chmod(0o755)

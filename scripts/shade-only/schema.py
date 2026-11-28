@@ -11,9 +11,10 @@ import zipfile
 
 PLATFORMS = ("macos-arm64", "windows-x64", "linux-x64")
 LANGUAGES = ("java", "python", "cpp", "csharp", "lua")
-PROGRAMS = {"hub": "nightshade.hub.Hub", "editor": "nightshade.editor.Editor", "player": "nightshade.player.GamePlayer", "build-worker": "nightshade.tools.GameBuildWorker"}
+PROGRAMS = {"hub": "nightshade.hub.Hub", "editor": "nightshade.editor.Editor", "player": "nightshade.player.GamePlayer", "build-worker": "nightshade.tools.GameBuildWorker", "compiler": "shade.compiler.CompilerDriver"}
 REQUIRED_CHECKS = {"hub-project-workflow", "editor-authoring-workflow", "flow-shared-runtime", "core-export-relocation", "five-language-export", "flow-data-compiler", "flow-data-runtime", "data-authoring", "flow-data-canvas", "flow-code-assistance", "language-template-workflow"}
 NATIVE_FEATURE_CHECKS = {
+    "shade-compiler": {"type": "nightshade.verification.CompilerWorkflowVerification", "mode": "run"},
     "character-workflow": {"type": "nightshade.verification.CharacterVerification", "mode": "test"},
     "character-editor": {"type": "nightshade.verification.CharacterEditorVisual", "mode": "visual", "frames": 4},
     "character-export": {"type": "nightshade.verification.CharacterExportVerification", "mode": "run"},
