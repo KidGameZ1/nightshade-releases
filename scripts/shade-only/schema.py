@@ -17,6 +17,7 @@ NATIVE_FEATURE_CHECKS = {
     "shader-gpu": {"type": "nightshade.verification.ShaderGpuVerification", "mode": "gpu", "frames": 30},
     "gameplay-runtime": {"type": "nightshade.verification.GameplayRuntimeVerification", "mode": "test"},
     "shader-export": {"type": "nightshade.verification.ShaderExportVerification", "mode": "run"},
+    "prefab-workflow": {"type": "nightshade.verification.PrefabWorkflowVerification", "mode": "test"},
 }
 REQUIRED_CHECKS |= NATIVE_FEATURE_CHECKS.keys()
 MAX_ARCHIVE_BYTES = 2 * 1024**3
