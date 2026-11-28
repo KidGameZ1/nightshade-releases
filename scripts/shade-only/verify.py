@@ -359,7 +359,7 @@ def verify(args):
         run([launcher, "--frames", "60", "--screenshot", screenshot, "--report", report, "--user-data", output / (label + " Isolated Settings")], unrelated, output / (label.lower() + "-window.log"), 90, clean_environment())
         schema.require(schema.json_read(report).get("error") is None, label + " window failed")
         schema.require(schema.json_read(report).get("windowIconSha256") == schema.ORIGINAL_LOGO_SHA256["hub.png"], label + " did not load the original window icon")
-        if args.platform != "macos-arm64": schema.require(schema.json_read(report).get("windowIconVerified") is True, label + " native window icon pixels were not verified")
+        if args.platform != "macos-arm64": schema.require(schema.json_read(report).get("windowIconVerified") is True, label + " native window icon pixels were not verified: " + " | ".join(schema.json_read(report).get("logs", [])))
         image = screenshot.read_bytes()
         schema.require(len(image) > 2048 and image[:8] == b"\x89PNG\r\n\x1a\n", label + " did not produce a native window screenshot")
     providers = {}
