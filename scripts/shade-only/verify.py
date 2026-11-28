@@ -390,6 +390,9 @@ def verify(args):
         command = check_command(check, editor, input_root, project, check_resources, folder)
         run(command, unrelated, folder / "run.log", check["timeoutSeconds"] + 30)
         report = report_passed(folder / "host-report.json", check["mode"], check.get("frames",30))
+        if check["id"] == "hub-recovery-process":
+            fields = report.get("fields", {})
+            schema.require(fields.get("crossProcessLeaseVerified") is True and fields.get("phase") == 6 and fields.get("child") == -1 and fields.get("service", {}).get("handle") == -1, "Packaged Editor/Hub recovery process workflow did not complete")
         if check["id"] == "hub-update-installation":
             installed = schema.json_read(folder / "result.json")
             schema.require(installed.get("ok") is True and installed.get("state") == "installed", "Managed native update installation failed")
