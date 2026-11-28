@@ -315,7 +315,7 @@ def retain_completed_check(folder, output):
     retained.mkdir(parents=True)
     for path in folder.rglob("*"):
         if not path.is_file() or path.is_symlink(): continue
-        if path.name in {"host-report.json", "run.log", "empty-path.log", "animation-window.log", "animation-export-window.png", "animation-export-window.json", "controller-window.log", "controller-export-window.png", "controller-export-window.json", "game-report.json", "exported-payload-inventory.json", "shader-window.png", "shader-export-window.png", "shader-export-window.json", "lighting-export-window.png", "lighting-export-window.json", "shadow-export-window.png", "shadow-export-window.json"} or path.name.endswith("verification.json"):
+        if path.name in {"extension-export-window.png", "extension-export-window.json", "extension-window.log", "host-report.json", "run.log", "empty-path.log", "animation-window.log", "animation-export-window.png", "animation-export-window.json", "controller-window.log", "controller-export-window.png", "controller-export-window.json", "game-report.json", "exported-payload-inventory.json", "shader-window.png", "shader-export-window.png", "shader-export-window.json", "lighting-export-window.png", "lighting-export-window.json", "shadow-export-window.png", "shadow-export-window.json"} or path.name.endswith("verification.json"):
             schema.require(path.stat().st_size <= 16 * 1024**2, "Verification evidence file is unexpectedly large")
             destination = retained / path.relative_to(folder)
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -422,6 +422,26 @@ def verify(args):
             width,height,channels,rows = png_pixels(folder / "shader-window.png")
             colors = {bytes(row[x*channels:x*channels+3]) for row in rows[::4] for x in range(0,width,4)}
             schema.require(width >= 640 and height >= 400 and len(colors) >= 32, "Editor visual fixture produced a blank or undersized image")
+        if check["id"] == "extension-export":
+            receipt = schema.json_read(folder / "extension-export-verification.json")
+            schema.require(receipt.get("passed") is True and receipt.get("runs") == 2 and receipt.get("authoredSceneUnchanged") is True and receipt.get("sourceFree") is True, "Plugin authoring/export workflow did not finish")
+            app = Path(receipt["artifact"])
+            launcher = app / "Plugin Game"
+            if args.platform == "macos-arm64": launcher = app / "Contents/MacOS/Plugin Game"
+            if args.platform == "windows-x64": launcher = app / "Plugin Game.exe"
+            state = folder / "No External Runtime"; state.mkdir()
+            schema.json_write(state / "game-verification.json", {"deltaSeconds": 1, "frames": 1})
+            run([launcher, "--headless", "--until-quit", "--timeout-seconds", "30", "--user-data", state], unrelated, folder / "empty-path.log", 60, clean_environment())
+            final = schema.json_read(state / "game-report.json")
+            schema.require(final.get("passed") is True and [e["transform"]["rotation"]["y"] for e in final["scene"]["entities"]] == [120,-60], "Relocated plugin results differ without external runtimes")
+            schema.require(len(final["behaviors"]) == 4, "Plugin component/Flow instances missing")
+            for behavior in final["behaviors"]:
+                fields = behavior["fields"]
+                schema.require(fields.get("calls") == 1 if behavior["type"] == "Flow" else fields.get("updates") == 1 and fields.get("stops") == 1, "Plugin instance lifecycle or isolation differs")
+            screenshot = folder / "extension-export-window.png"; graphical = folder / "extension-export-window.json"
+            run([launcher, "--frames", "60", "--screenshot", screenshot, "--report", graphical, "--user-data", folder / "Plugin GPU State"], unrelated, folder / "extension-window.log", 90, clean_environment())
+            result = schema.json_read(graphical)
+            schema.require(result.get("passed") is True and result.get("error") is None and result.get("javaRequired") is False and screenshot.stat().st_size > 2048, "Exported plugin game could not render")
         if check["id"] == "controller-export":
             receipt = schema.json_read(folder / "controller-export-verification.json")
             schema.require(receipt.get("passed") is True and receipt.get("runs") == 2 and receipt.get("authoredSceneUnchanged") is True and receipt.get("sourceFree") is True, "Animation authoring/export workflow did not finish")
