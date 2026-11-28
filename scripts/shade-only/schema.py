@@ -14,6 +14,9 @@ LANGUAGES = ("java", "python", "cpp", "csharp", "lua")
 PROGRAMS = {"hub": "nightshade.hub.Hub", "editor": "nightshade.editor.Editor", "player": "nightshade.player.GamePlayer", "build-worker": "nightshade.tools.GameBuildWorker"}
 REQUIRED_CHECKS = {"hub-project-workflow", "editor-authoring-workflow", "flow-shared-runtime", "core-export-relocation", "five-language-export", "flow-data-compiler", "flow-data-runtime", "data-authoring", "flow-data-canvas", "flow-code-assistance", "language-template-workflow"}
 NATIVE_FEATURE_CHECKS = {
+    "animation-workflow": {"type": "nightshade.verification.AnimationVerification", "mode": "test"},
+    "animation-editor": {"type": "nightshade.verification.AnimationEditorVisual", "mode": "visual", "frames": 4},
+    "animation-export": {"type": "nightshade.verification.AnimationExportVerification", "mode": "run"},
     "hub-project-recovery": {"type": "nightshade.hub.ProjectRecoveryVerification", "mode": "test"},
     "hub-recovery-process": {"type": "nightshade.hub.RecoveryProcessVerification", "mode": "run"},
     "hub-update-policy": {"type": "nightshade.hub.UpdatePolicyVerification", "mode": "test"},
@@ -271,11 +274,12 @@ def validate_checks(root, listed):
     ids = [check_identifier(item.get("id")) for item in checks["checks"]]
     require(len(ids) == len(set(ids)) and REQUIRED_CHECKS <= set(ids), "Mandatory native release checks are missing")
     for item in checks["checks"]:
-        require(item.get("mode") in {"test", "run", "gpu"} and 1 <= item.get("timeoutSeconds", 0) <= 900, "Invalid QA execution mode/timeout")
+        require(item.get("mode") in {"test", "run", "gpu", "visual"} and 1 <= item.get("timeoutSeconds", 0) <= 900, "Invalid QA execution mode/timeout")
         if item["id"] in NATIVE_FEATURE_CHECKS:
             require(all(item.get(key) == value for key, value in NATIVE_FEATURE_CHECKS[item["id"]].items()), "Mandatory native feature check contract differs: " + item["id"])
         require(item.get("mode") != "gpu" or item["id"] in {"shader-gpu", "lighting-gpu", "shadow-gpu", "shadow-materials-gpu", "shadow-faces-gpu"}, "Unknown graphical QA contract")
-        require(item.get("mode") == "gpu" or "frames" not in item, "Only graphical checks accept a frame limit")
+        require(item.get("mode") != "visual" or item["id"] == "animation-editor", "Unknown visual QA contract")
+        require(item.get("mode") in {"gpu", "visual"} or "frames" not in item, "Only graphical checks accept a frame limit")
         require(item.get("program") in listed and item["program"].startswith("qa/") and item["program"].endswith(".shadebin"), "QA must use a frozen compiled program")
         require(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9.]*", item.get("type", "")), "Invalid QA entry type")
         require(isinstance(item.get("fixtureResources", False), bool), "Invalid QA resource fixture flag")

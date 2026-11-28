@@ -34,6 +34,8 @@ def report_passed(path, mode, frames=30):
     if mode == "test":
         schema.require(value["passed"] is True, "Compiled native check did not pass")
         schema.require(isinstance(value.get("tests"), list) and len(value["tests"]) > 0 and all(test.get("passed") is True for test in value["tests"]), "Compiled test type ran no successful checks")
+    elif mode == "visual":
+        schema.require(value.get("passed") is True and value.get("stopped") is True and value.get("frames", 0) >= frames and value.get("fields", {}).get("passed") is True, "Native Editor visual fixture did not finish")
     elif mode == "gpu":
         schema.require(value.get("passed") is True and value.get("stopped") is True and value.get("frames", 0) >= frames, "Native shader window did not finish its bounded render run")
         schema.require(value.get("fields", {}).get("checked") is True, "Native shader compiler check did not execute")
@@ -44,7 +46,7 @@ def report_passed(path, mode, frames=30):
 
 def check_command(check, editor, inputs, project, resources, folder):
     command = [editor, "--app", inputs / check["program"], "--type", check["type"], "--project", project, "--resources", resources, "--user-data", folder, "--report", folder / "host-report.json"]
-    if check["mode"] == "gpu":
+    if check["mode"] in {"gpu", "visual"}:
         command += ["--frames", str(check["frames"]), "--screenshot", folder / "shader-window.png", "--timeout-seconds", str(check["timeoutSeconds"])]
     else:
         command += ["--headless"]
@@ -400,6 +402,27 @@ def verify(args):
                 health = schema.json_read(folder / (label + "-health.json"))
                 schema.require(health.get("passed") is True and health.get("javaRequired") is False, "Managed application failed its native health check")
             schema.require(Path(installed["editorManifest"]).is_file() and Path(installed["hubLauncher"]).is_file(), "Committed managed installation is missing")
+        if check["mode"] == "visual":
+            width,height,channels,rows = png_pixels(folder / "shader-window.png")
+            colors = {bytes(row[x*channels:x*channels+3]) for row in rows[::4] for x in range(0,width,4)}
+            schema.require(width >= 640 and height >= 400 and len(colors) >= 32, "Editor visual fixture produced a blank or undersized image")
+        if check["id"] == "animation-export":
+            receipt = schema.json_read(folder / "animation-export-verification.json")
+            schema.require(receipt.get("passed") is True and receipt.get("runs") == 2 and receipt.get("authoredSceneUnchanged") is True and receipt.get("sourceFree") is True, "Animation authoring/export workflow did not finish")
+            app = Path(receipt["artifact"])
+            launcher = app / "Animation Game"
+            if args.platform == "macos-arm64": launcher = app / "Contents/MacOS/Animation Game"
+            if args.platform == "windows-x64": launcher = app / "Animation Game.exe"
+            state = folder / "No External Runtime"; state.mkdir()
+            schema.json_write(state / "game-verification.json", {"deltaSeconds": 1, "frames": 1})
+            run([launcher, "--headless", "--until-quit", "--timeout-seconds", "30", "--user-data", state], unrelated, folder / "empty-path.log", 60, clean_environment())
+            final = schema.json_read(state / "game-report.json")
+            schema.require(final.get("passed") is True and [e["transform"]["rotation"]["y"] for e in final["scene"]["entities"]] == [180,45] and [e["color"]["r"] for e in final["scene"]["entities"]] == [0,.75], "Relocated animation poses differ without external runtimes")
+            schema.require(final["behaviors"][0]["fields"]["finished"] == 1, "Animation completion event did not run")
+            screenshot = folder / "animation-export-window.png"; graphical = folder / "animation-export-window.json"
+            run([launcher, "--frames", "60", "--screenshot", screenshot, "--report", graphical, "--user-data", folder / "Animation GPU State"], unrelated, folder / "animation-window.log", 90, clean_environment())
+            result = schema.json_read(graphical)
+            schema.require(result.get("passed") is True and result.get("error") is None and result.get("javaRequired") is False and screenshot.stat().st_size > 2048, "Exported animation game could not render")
         if check["id"] == "shader-gpu": shader_evidence(folder, report)
         if check["id"] in ("shadow-gpu","shadow-materials-gpu","shadow-faces-gpu"):
             group=("shadow-gpu","shadow-materials-gpu","shadow-faces-gpu").index(check["id"])
@@ -466,7 +489,7 @@ def verify(args):
         retained.mkdir()
         for path in folder.rglob("*"):
             if not path.is_file() or path.is_symlink(): continue
-            if path.name in {"host-report.json", "run.log", "empty-path.log", "game-report.json", "exported-payload-inventory.json", "shader-window.png", "shader-export-window.png", "shader-export-window.json", "lighting-export-window.png", "lighting-export-window.json", "shadow-export-window.png", "shadow-export-window.json"} or path.name.endswith("verification.json"):
+            if path.name in {"host-report.json", "run.log", "empty-path.log", "animation-window.log", "animation-export-window.png", "animation-export-window.json", "game-report.json", "exported-payload-inventory.json", "shader-window.png", "shader-export-window.png", "shader-export-window.json", "lighting-export-window.png", "lighting-export-window.json", "shadow-export-window.png", "shadow-export-window.json"} or path.name.endswith("verification.json"):
                 schema.require(path.stat().st_size <= 16 * 1024**2, "Verification evidence file is unexpectedly large")
                 destination = retained / path.relative_to(folder)
                 destination.parent.mkdir(parents=True, exist_ok=True)
