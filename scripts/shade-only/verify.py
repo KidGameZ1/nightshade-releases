@@ -355,6 +355,15 @@ def retain_failure(output, error):
     schema.json_write(retained / "failure.json", {"passed": False, "error": str(error), "diagnostics": copied})
 
 
+def remove_owned_work(folder):
+    """Release only caller-owned QA staging after Windows finishes deferred file closes."""
+    folder = Path(folder)
+    def remove():
+        if folder.exists():
+            shutil.rmtree(folder)
+    export_locks.retry_windows_io(remove, timeout=5.0)
+
+
 def retain_completed_check(folder, output):
     """Retain compact receipts before releasing this invocation's successful test files."""
     folder, output = Path(folder), Path(output)
@@ -368,7 +377,7 @@ def retain_completed_check(folder, output):
             destination = retained / path.relative_to(folder)
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, destination)
-    shutil.rmtree(folder)
+    remove_owned_work(folder)
 
 
 def verify(args):
@@ -693,7 +702,7 @@ def verify(args):
     receipt = {"formatVersion": 1, "kind": "nightshade.shade-native-verification", "version": args.version, "platform": args.platform, "actualPlatform": schema.current_platform(), "machine": platform.machine(), "runner": platform.platform(), "inputSha256": args.sha256, "manifestSha256": schema.digest(manifest_path), "passed": True, "frozenProgramAndExecutableIdentityVerified":True, "nativeWindowsOpened": ["Hub", "Editor"], "coreHasExternalLanguageRuntime": False, "checkedProviders": list(schema.LANGUAGES), "checks": checked, "scope": "Real native app launch/screenshots, compiled workflow checks, actual compilers/providers and relocated export. Screenshots require visual review; no simulated click coverage is claimed.", "published": False}
     schema.json_write(output / "native-verification.json", receipt)
     schema.json_write(output / "input-inventory.json", schema.json_read(input_root / "input-manifest.json"))
-    shutil.rmtree(work)  # Only this invocation's owned staging tree, after receipts/hashes are retained.
+    remove_owned_work(work)  # Only this invocation's owned staging tree, after receipts/hashes are retained.
     return receipt
 
 

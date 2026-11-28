@@ -7,6 +7,18 @@ import threading
 import time
 
 
+def retry_windows_io(operation, timeout=2.0):
+    """Retry brief Win32 sharing/deferred-delete failures; preserve permanent errors."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            return operation()
+        except OSError as error:
+            if getattr(error, "winerror", None) not in {5, 32, 145} or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.025)
+
+
 class ExportLocks:
     def __init__(self, folder, owned_root):
         self.folder = Path(folder)
@@ -32,8 +44,11 @@ class ExportLocks:
 
     def reply(self, sequence, locked, error=""):
         temporary = self.folder / "response.tmp"
-        temporary.write_text(json.dumps(dict(sequence=sequence, locked=locked, error=error)), encoding="utf-8")
-        os.replace(temporary, self.folder / "response.json")
+        content = json.dumps(dict(sequence=sequence, locked=locked, error=error))
+        def commit():
+            temporary.write_text(content, encoding="utf-8")
+            os.replace(temporary, self.folder / "response.json")
+        retry_windows_io(commit)
 
     def serve(self):
         from ctypes import wintypes
