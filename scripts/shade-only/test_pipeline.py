@@ -315,7 +315,7 @@ class BoundaryTests(unittest.TestCase):
                 self.assertFalse((hub_resources / "editor.shadebin").exists())
                 self.assertFalse((hub_resources / "compiler.shadebin").exists())
                 self.assertTrue((editor_resources / "compiler.shadebin").is_file())
-                self.assertIn("still use the bootstrap API",(editor_resources / "compiler-usage.txt").read_text())
+                self.assertIn("Play, Export and autocomplete use this Shade-authored compiler",(editor_resources / "compiler-usage.txt").read_text())
                 self.assertEqual(schema.json_read(editor_resources / "nightshade-editor.json")["application"], "nightshade.editor")
                 self.assertEqual(schema.json_read(editor_resources / "nightshade-app.json")["type"], "nightshade.editor.Editor")
                 self.assertFalse(any(p.suffix == ".jar" for p in suite.rglob("*")))

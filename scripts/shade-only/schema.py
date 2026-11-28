@@ -69,6 +69,7 @@ ORIGINAL_LOGO_SHA256 = {
     "hub-transparent.png":"73fcafca80057bf53262990ffe541403aa7128659848acab3f47056b77fdb2ad",
     "studio.png":"f3fd08194b85070796b8511bfbb3091200588f61838147900c15148e501769c1",
     "studio-transparent.png":"fdedeb9ece524d27033cd5ea53ad5d328b00d1bd9bb7d5d9232ab985f6f6befe",
+    "studio-white-banner.png":"2e397f491bd365fe247fb0e49dd2fbd65790cd7862399e3c55c5132578fcfaa7",
 }
 ORIGINAL_ICON_SHA256 = {
     "nightshade.ico": "1791632a1e7fd5207f7ff57f608b0ed51e6a21b6bc720e8ac697622213a34bfb",
@@ -194,7 +195,7 @@ def allowed_input_path(name, target):
         return "native"
     if name in {"programs/" + item + ".shadebin" for item in PROGRAMS}:
         return "program"
-    if name in {"branding/hub.png", "branding/hub-transparent.png", "branding/studio.png", "branding/studio-transparent.png", "branding/nightshade.icns", "branding/nightshade.ico"}:
+    if name in {"branding/" + item for item in ORIGINAL_LOGO_SHA256 | ORIGINAL_ICON_SHA256}:
         return "branding"
     if re.fullmatch(r"notices/[a-zA-Z0-9_.-]+\.(txt|md)", name):
         return "notice"
@@ -274,7 +275,7 @@ def validate_inputs(root, target=None, expected_version=None):
     suffix = ".exe" if target == "windows-x64" else ""
     required = {"native/shade" + suffix, "native/shade-desktop" + suffix, "qa/checks.json", "notices/native-shade.txt"}
     required |= {"programs/" + name + ".shadebin" for name in PROGRAMS}
-    required |= {"branding/" + name for name in ("hub.png", "hub-transparent.png", "studio.png", "studio-transparent.png")}
+    required |= {"branding/" + name for name in ORIGINAL_LOGO_SHA256}
     require(required <= set(listed), "Required native/program/QA input is absent")
     for name, expected in (ORIGINAL_LOGO_SHA256 | ORIGINAL_ICON_SHA256).items():
         require(digest(root/"branding"/name)==expected,"The creator's original logo bytes must remain unchanged: "+name)

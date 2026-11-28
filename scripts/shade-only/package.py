@@ -71,7 +71,7 @@ def assemble(inputs, suite, meta):
             (resources / "compiler-usage.txt").write_text(
                 "Shade-authored compiler preview (native-0.1)\n\n"
                 "compiler.shadebin is produced by two self-compilation generations.\n"
-                "The default Play, Export and autocomplete clients still use the bootstrap API.\n\n"
+                "Play, Export and autocomplete use this Shade-authored compiler. Data previews and initial developer/packaging bootstraps still use the native compiler.\n\n"
                 "Write a UTF-8 request JSON with sources: [{path: absolute source path, label: optional diagnostic filename}] and output: absolute artifact path.\n"
                 "Use proper quoted JSON keys/strings. Create the output parent directory first.\n"
                 "Launch this native Editor executable with:\n"
