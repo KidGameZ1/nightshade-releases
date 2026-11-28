@@ -14,6 +14,7 @@ LANGUAGES = ("java", "python", "cpp", "csharp", "lua")
 PROGRAMS = {"hub": "nightshade.hub.Hub", "editor": "nightshade.editor.Editor", "player": "nightshade.player.GamePlayer", "build-worker": "nightshade.tools.GameBuildWorker"}
 REQUIRED_CHECKS = {"hub-project-workflow", "editor-authoring-workflow", "flow-shared-runtime", "core-export-relocation", "five-language-export", "flow-data-compiler", "flow-data-runtime", "data-authoring", "flow-data-canvas", "flow-code-assistance", "language-template-workflow"}
 NATIVE_FEATURE_CHECKS = {
+    "export-reliability": {"type": "nightshade.verification.ExportReliabilityVerification", "mode": "run"},
     "audio-workflow": {"type": "nightshade.verification.AudioVerification", "mode": "test"},
     "audio-editor": {"type": "nightshade.verification.AudioEditorVisual", "mode": "visual", "frames": 4},
     "audio-export": {"type": "nightshade.verification.AudioExportVerification", "mode": "run"},

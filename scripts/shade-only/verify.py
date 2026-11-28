@@ -15,6 +15,7 @@ import zipfile
 import zlib
 import schema
 import package
+import export_locks
 
 
 def run(argv, cwd, log, timeout, environment=None):
@@ -42,6 +43,17 @@ def report_passed(path, mode, frames=30):
     else:
         schema.require(value.get("fields", {}).get("passed") is True, "Compiled lifecycle check did not report completion")
     return value
+
+
+def export_reliability_evidence(folder, target):
+    receipt = schema.json_read(Path(folder) / "export-reliability-verification.json")
+    schema.require(receipt.get("passed") is True and receipt.get("platform") == target, "Export reliability did not complete on the native target")
+    schema.require(receipt.get("unitChecks") == 8 and receipt.get("workerChecks") == 2, "Export conflict/cancellation or real worker cleanup checks did not run")
+    expected = 4 if target == "windows-x64" else 0
+    schema.require(receipt.get("windowsLockChecks") == expected, "Required Windows directory-lock checks did not execute")
+    if expected:
+        schema.require(receipt.get("framesWhileLocked", 0) > 10, "Export blocked application updates during the native lock")
+    return receipt
 
 
 def check_command(check, editor, inputs, project, resources, folder):
@@ -404,10 +416,19 @@ def verify(args):
             schema.json_write(project / "update-install-fixture.json", {"archive":str(archive.resolve()),"version":args.version,"bytes":archive.stat().st_size,"sha256":schema.digest(archive)})
         if check["id"] == "five-language-export":
             schema.json_write(folder / "expected.json", [90, -45] * 5)
+        if check["id"] == "export-reliability":
+            project = folder / "Lock Fixture"; project.mkdir()
+            schema.json_write(project / "export-reliability-fixture.json", {"program":str(input_root / check["program"])})
         check_resources=fixture_resources if check.get("fixtureResources") else resources
         command = check_command(check, editor, input_root, project, check_resources, folder)
-        run(command, unrelated, folder / "run.log", check["timeoutSeconds"] + 30)
+        if check["id"] == "export-reliability":
+            with export_locks.ExportLocks(project, folder):
+                run(command, unrelated, folder / "run.log", check["timeoutSeconds"] + 30)
+        else:
+            run(command, unrelated, folder / "run.log", check["timeoutSeconds"] + 30)
         report = report_passed(folder / "host-report.json", check["mode"], check.get("frames",30))
+        if check["id"] == "export-reliability":
+            export_reliability_evidence(folder, args.platform)
         if check["id"] == "hub-recovery-process":
             fields = report.get("fields", {})
             schema.require(fields.get("crossProcessLeaseVerified") is True and fields.get("phase") == 6 and fields.get("child") == -1 and fields.get("service", {}).get("handle") == -1, "Packaged Editor/Hub recovery process workflow did not complete")
