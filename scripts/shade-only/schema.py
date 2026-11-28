@@ -37,6 +37,10 @@ ORIGINAL_LOGO_SHA256 = {
     "studio.png":"f3fd08194b85070796b8511bfbb3091200588f61838147900c15148e501769c1",
     "studio-transparent.png":"fdedeb9ece524d27033cd5ea53ad5d328b00d1bd9bb7d5d9232ab985f6f6befe",
 }
+ORIGINAL_ICON_SHA256 = {
+    "nightshade.ico": "1791632a1e7fd5207f7ff57f608b0ed51e6a21b6bc720e8ac697622213a34bfb",
+    "nightshade.icns": "bc52faa6f681a166b892a686b77ceb3afc42c7fd6a8a4494d37c43f6f4a98da2",
+}
 
 
 class InvalidInput(ValueError):
@@ -239,7 +243,7 @@ def validate_inputs(root, target=None, expected_version=None):
     required |= {"programs/" + name + ".shadebin" for name in PROGRAMS}
     required |= {"branding/" + name for name in ("hub.png", "hub-transparent.png", "studio.png", "studio-transparent.png")}
     require(required <= set(listed), "Required native/program/QA input is absent")
-    for name, expected in ORIGINAL_LOGO_SHA256.items():
+    for name, expected in (ORIGINAL_LOGO_SHA256 | ORIGINAL_ICON_SHA256).items():
         require(digest(root/"branding"/name)==expected,"The creator's original logo bytes must remain unchanged: "+name)
     for name in ("shade", "shade-desktop"):
         require(native_architecture(root / ("native/" + name + suffix)) == target, "Native input executable architecture differs")

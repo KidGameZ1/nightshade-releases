@@ -212,9 +212,25 @@ def frozen_payload(suite, inputs, target):
     suffix=".exe" if target=="windows-x64" else ""
     native_digest=unsigned_macos_digest if target=="macos-arm64" else schema.digest
     desktop=native_digest(inputs/("native/shade-desktop"+suffix))
+    if target == "windows-x64":
+        # Reapply only the declared ICO to a disposable frozen binary. Exact-byte
+        # equality then checks every machine-code/data byte as well as resources.
+        with tempfile.TemporaryDirectory(prefix="nightshade-icon-identity-") as temporary:
+            expected = Path(temporary) / "expected.exe"
+            shutil.copy2(inputs / "native/shade-desktop.exe", expected)
+            package.executable_icon(inputs, expected)
+            package.executable_icon(inputs, expected, verify=True)
+            desktop = schema.digest(expected)
     for label in ("Hub","Editor"):
         _,launcher,resources=package.app_paths(suite,label,target)
         schema.require(native_digest(launcher)==desktop,"Packaged desktop executable differs from the frozen native input")
+        entry = schema.json_read(resources / "nightshade-app.json")
+        schema.require(entry.get("icon") == "branding/hub.png", "Application window icon is not configured")
+        if target == "windows-x64": package.executable_icon(inputs, launcher, verify=True)
+        if target == "macos-arm64":
+            import plistlib
+            info = plistlib.loads((launcher.parent.parent / "Info.plist").read_bytes())
+            schema.require(info.get("CFBundleIconFile") == "nightshade.icns" and schema.digest(resources / "nightshade.icns") == schema.digest(inputs / "branding/nightshade.icns"), "Application bundle icon differs from the supplied ICNS")
         names=["hub"] if label=="Hub" else ["editor","player","build-worker"]
         for name in names:
             schema.require(schema.digest(resources/(name+".shadebin"))==schema.digest(inputs/("programs/"+name+".shadebin")),"Packaged compiled program differs from frozen input: "+name)
@@ -228,6 +244,7 @@ def frozen_payload(suite, inputs, target):
                 player = resources / "Nightshade Player.app/Contents/MacOS/Nightshade Player"
                 schema.require(schema.digest(resources / "Nightshade Player.app/Contents/Resources/player.shadebin") == schema.digest(inputs / "programs/player.shadebin"), "Bundled Play program differs from frozen input")
             schema.require(native_digest(player) == desktop, "Bundled Play executable differs from frozen input")
+            if target == "windows-x64": package.executable_icon(inputs, player, verify=True)
 
 
 def plugin_fixture(root, providers, version, cxx, dotnet):
@@ -341,6 +358,8 @@ def verify(args):
         screenshot = output / (label.lower() + "-window.png")
         run([launcher, "--frames", "60", "--screenshot", screenshot, "--report", report, "--user-data", output / (label + " Isolated Settings")], unrelated, output / (label.lower() + "-window.log"), 90, clean_environment())
         schema.require(schema.json_read(report).get("error") is None, label + " window failed")
+        schema.require(schema.json_read(report).get("windowIconSha256") == schema.ORIGINAL_LOGO_SHA256["hub.png"], label + " did not load the original window icon")
+        if args.platform != "macos-arm64": schema.require(schema.json_read(report).get("windowIconVerified") is True, label + " native window icon pixels were not verified")
         image = screenshot.read_bytes()
         schema.require(len(image) > 2048 and image[:8] == b"\x89PNG\r\n\x1a\n", label + " did not produce a native window screenshot")
     providers = {}

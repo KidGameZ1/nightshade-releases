@@ -25,6 +25,12 @@ def app_paths(root, label, target):
     return app, app / (name + (".exe" if target == "windows-x64" else "")), app / "resources"
 
 
+def executable_icon(inputs, executable, verify=False):
+    command = [inputs / "native/shade-desktop.exe", "--verify-executable-icon" if verify else "--set-executable-icon", executable, "--icon", inputs / "branding/nightshade.ico"]
+    result = subprocess.run([str(p) for p in command], capture_output=True, text=True, timeout=30)
+    schema.require(result.returncode == 0, "Windows application icon failed: " + result.stdout + result.stderr)
+
+
 def prepare_player(inputs, resources, target, version):
     """Play has its own native process identity, separate from the Editor."""
     suffix = ".exe" if target == "windows-x64" else ""
@@ -32,6 +38,7 @@ def prepare_player(inputs, resources, target, version):
         launcher = resources / "bin" / ("nightshade-player" + suffix)
         shutil.copy2(inputs / ("native/shade-desktop" + suffix), launcher)
         launcher.chmod(0o755)
+        if target == "windows-x64": executable_icon(inputs, launcher)
         return
     app = resources / "Nightshade Player.app"
     launcher = app / "Contents/MacOS/Nightshade Player"
@@ -54,10 +61,11 @@ def assemble(inputs, suite, meta):
         resources.mkdir(parents=True)
         shutil.copy2(inputs / ("native/shade-desktop" + suffix), launcher)
         launcher.chmod(0o755)
+        if target == "windows-x64": executable_icon(inputs, launcher)
         names = ["hub"] if label == "Hub" else ["editor", "player", "build-worker"]
         for name in names:
             shutil.copy2(inputs / ("programs/" + name + ".shadebin"), resources / (name + ".shadebin"))
-        schema.json_write(resources / "nightshade-app.json", {"formatVersion": 1, "program": label.lower() + ".shadebin", "type": schema.PROGRAMS[label.lower()], "resources": "."})
+        schema.json_write(resources / "nightshade-app.json", {"formatVersion": 1, "program": label.lower() + ".shadebin", "type": schema.PROGRAMS[label.lower()], "resources": ".", "icon": "branding/hub.png"})
         schema.json_write(resources / "nightshade-version.json", {"version": version, "platform": target, "language": "shade"})
         if label == "Editor":
             (resources / "bin").mkdir()
