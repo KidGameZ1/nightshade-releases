@@ -14,6 +14,8 @@ LANGUAGES = ("java", "python", "cpp", "csharp", "lua")
 PROGRAMS = {"hub": "nightshade.hub.Hub", "editor": "nightshade.editor.Editor", "player": "nightshade.player.GamePlayer", "build-worker": "nightshade.tools.GameBuildWorker"}
 REQUIRED_CHECKS = {"hub-project-workflow", "editor-authoring-workflow", "flow-shared-runtime", "core-export-relocation", "five-language-export", "flow-data-compiler", "flow-data-runtime", "data-authoring", "flow-data-canvas", "flow-code-assistance", "language-template-workflow"}
 NATIVE_FEATURE_CHECKS = {
+    "hub-update-policy": {"type": "nightshade.hub.UpdatePolicyVerification", "mode": "test"},
+    "hub-update-installation": {"type": "nightshade.hub.UpdateInstallVerification", "mode": "run"},
     "shader-gpu": {"type": "nightshade.verification.ShaderGpuVerification", "mode": "gpu", "frames": 30},
     "gameplay-runtime": {"type": "nightshade.verification.GameplayRuntimeVerification", "mode": "test"},
     "shader-export": {"type": "nightshade.verification.ShaderExportVerification", "mode": "run"},

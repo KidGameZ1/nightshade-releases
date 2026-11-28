@@ -380,12 +380,23 @@ def verify(args):
         folder = work / check["id"]
         folder.mkdir()
         project = fixture if check["id"] in {"five-language-export","language-template-workflow"} else input_root / "qa/fixtures"
+        if check["id"] == "hub-update-installation":
+            project = folder / "Install Fixture"; project.mkdir()
+            archive = args.installers / ("Nightshade-" + args.version + "-" + args.platform + ".zip")
+            schema.json_write(project / "update-install-fixture.json", {"archive":str(archive.resolve()),"version":args.version,"bytes":archive.stat().st_size,"sha256":schema.digest(archive)})
         if check["id"] == "five-language-export":
             schema.json_write(folder / "expected.json", [90, -45] * 5)
         check_resources=fixture_resources if check.get("fixtureResources") else resources
         command = check_command(check, editor, input_root, project, check_resources, folder)
         run(command, unrelated, folder / "run.log", check["timeoutSeconds"] + 30)
         report = report_passed(folder / "host-report.json", check["mode"], check.get("frames",30))
+        if check["id"] == "hub-update-installation":
+            installed = schema.json_read(folder / "result.json")
+            schema.require(installed.get("ok") is True and installed.get("state") == "installed", "Managed native update installation failed")
+            for label in ("editor", "hub"):
+                health = schema.json_read(folder / (label + "-health.json"))
+                schema.require(health.get("passed") is True and health.get("javaRequired") is False, "Managed application failed its native health check")
+            schema.require(Path(installed["editorManifest"]).is_file() and Path(installed["hubLauncher"]).is_file(), "Committed managed installation is missing")
         if check["id"] == "shader-gpu": shader_evidence(folder, report)
         if check["id"] in ("shadow-gpu","shadow-materials-gpu","shadow-faces-gpu"):
             group=("shadow-gpu","shadow-materials-gpu","shadow-faces-gpu").index(check["id"])
