@@ -2,6 +2,7 @@
 """Verify exact packaged bytes on their native architecture; no publication operation exists."""
 import argparse
 import hashlib
+import math
 import json
 import os
 from pathlib import Path
@@ -351,7 +352,7 @@ def retain_completed_check(folder, output):
     retained.mkdir(parents=True)
     for path in folder.rglob("*"):
         if not path.is_file() or path.is_symlink(): continue
-        if path.name in {"ui-export-window.png", "ui-export-window.json", "ui-window.log", "extension-export-window.png", "extension-export-window.json", "extension-window.log", "host-report.json", "run.log", "empty-path.log", "animation-window.log", "animation-export-window.png", "animation-export-window.json", "controller-window.log", "controller-export-window.png", "controller-export-window.json", "game-report.json", "exported-payload-inventory.json", "shader-window.png", "shader-export-window.png", "shader-export-window.json", "lighting-export-window.png", "lighting-export-window.json", "shadow-export-window.png", "shadow-export-window.json"} or path.name.endswith("verification.json"):
+        if path.name in {"physics-export-window.png", "physics-export-window.json", "physics-window.log", "ui-export-window.png", "ui-export-window.json", "ui-window.log", "extension-export-window.png", "extension-export-window.json", "extension-window.log", "host-report.json", "run.log", "empty-path.log", "animation-window.log", "animation-export-window.png", "animation-export-window.json", "controller-window.log", "controller-export-window.png", "controller-export-window.json", "game-report.json", "exported-payload-inventory.json", "shader-window.png", "shader-export-window.png", "shader-export-window.json", "lighting-export-window.png", "lighting-export-window.json", "shadow-export-window.png", "shadow-export-window.json"} or path.name.endswith("verification.json"):
             schema.require(path.stat().st_size <= 16 * 1024**2, "Verification evidence file is unexpectedly large")
             destination = retained / path.relative_to(folder)
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -467,6 +468,23 @@ def verify(args):
             width,height,channels,rows = png_pixels(folder / "shader-window.png")
             colors = {bytes(row[x*channels:x*channels+3]) for row in rows[::4] for x in range(0,width,4)}
             schema.require(width >= 640 and height >= 400 and len(colors) >= 32, "Editor visual fixture produced a blank or undersized image")
+        if check["id"] == "physics-export":
+            receipt = schema.json_read(folder / "physics-export-verification.json")
+            schema.require(receipt.get("passed") is True and receipt.get("runs") == 2 and receipt.get("playRuns") == 2 and receipt.get("authoredSceneUnchanged") is True and receipt.get("sourceFree") is True, "Physics Play/export workflow did not finish")
+            app = Path(receipt["artifact"]); launcher = app / "Physics Game"
+            if args.platform == "macos-arm64": launcher = app / "Contents/MacOS/Physics Game"
+            if args.platform == "windows-x64": launcher = app / "Physics Game.exe"
+            state = folder / "No External Runtime"; state.mkdir()
+            schema.json_write(state / "game-verification.json", {"deltaSeconds": 0.0625, "frames": 16})
+            run([launcher, "--headless", "--until-quit", "--timeout-seconds", "60", "--user-data", state], unrelated, folder / "empty-path.log", 90, clean_environment())
+            final = schema.json_read(state / "game-report.json")
+            entities = final["scene"]["entities"]
+            schema.require(final.get("passed") is True and math.isclose(entities[1]["transform"]["rotation"]["z"],90,abs_tol=.02) and math.isclose(entities[2]["transform"]["rotation"]["y"],-45,abs_tol=.02) and math.isclose(entities[3]["transform"]["position"]["y"],.5,abs_tol=.01), "Relocated physics poses differ without external runtimes")
+            schema.require(final["gameplay"]["bodies"][3]["grounded"] is True and math.isclose(final["behaviors"][1]["fields"]["floorDistance"],5,abs_tol=1e-6), "Exported collision/query state differs")
+            screenshot = folder / "physics-export-window.png"; graphical = folder / "physics-export-window.json"
+            run([launcher,"--frames","60","--screenshot",screenshot,"--report",graphical,"--user-data",folder/"Physics GPU State"],unrelated,folder/"physics-window.log",90,clean_environment())
+            result = schema.json_read(graphical)
+            schema.require(result.get("passed") is True and result.get("error") is None and result.get("javaRequired") is False and screenshot.stat().st_size>2048,"Exported physics game could not render")
         if check["id"] == "ui-export":
             receipt = schema.json_read(folder / "ui-export-verification.json")
             schema.require(receipt.get("passed") is True and receipt.get("runs") == 2 and receipt.get("sourceFree") is True and receipt.get("authoredSceneUnchanged") is True, "UI authoring/export workflow did not finish")
@@ -483,7 +501,7 @@ def verify(args):
             schema.require(result.get("passed") is True and result.get("error") is None and result.get("javaRequired") is False, "Exported UI game could not render")
             schema.json_write(folder / "ui-export-pixels-verification.json", ui_pixels(screenshot))
         if check["id"] == "audio-export":
-            import wave, math
+            import wave
             receipt = schema.json_read(folder / "audio-export-verification.json")
             schema.require(receipt.get("passed") is True and receipt.get("runs") == 2 and receipt.get("sourceFree") is True and receipt.get("authoredSceneUnchanged") is True, "Audio authoring/export workflow did not finish")
             app=Path(receipt["artifact"]); launcher=app/"Audio Game"
