@@ -18,8 +18,14 @@ import package
 
 
 def run(argv, cwd, log, timeout, environment=None):
-    with Path(log).open("wb") as output:
-        subprocess.run([str(arg) for arg in argv], cwd=cwd, env=environment, stdout=output, stderr=subprocess.STDOUT, check=True, timeout=timeout)
+    try:
+        with Path(log).open("wb") as output:
+            subprocess.run([str(arg) for arg in argv], cwd=cwd, env=environment, stdout=output, stderr=subprocess.STDOUT, check=True, timeout=timeout)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        with Path(log).open("rb") as output:
+            output.seek(max(0, output.seek(0, 2) - 12000))
+            print("Native command diagnostics:\n" + output.read().decode("utf-8", errors="replace"), flush=True)
+        raise
 
 
 def report_passed(path, mode):
