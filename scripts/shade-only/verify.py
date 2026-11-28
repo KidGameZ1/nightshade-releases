@@ -213,6 +213,31 @@ def clean_environment():
     return environment
 
 
+def retain_failure(output, error):
+    """Keep bounded diagnostics in CI artifacts without uploading project payloads."""
+    output = Path(output)
+    location = output / "work-location.json"
+    if not location.is_file(): return
+    work = Path(schema.json_read(location)["directory"])
+    retained = output / "failure"
+    retained.mkdir(exist_ok=True)
+    remaining = 64 * 1024**2
+    names = {"run.log", "empty-path.log", "host-report.json", "game-report.json", "shader-window.png", "shader-export-window.png"}
+    copied = []
+    for path in sorted(work.rglob("*")):
+        if path.is_symlink() or not path.is_file(): continue
+        if path.name not in names and not path.name.endswith("verification.json"): continue
+        size = path.stat().st_size
+        if size > min(remaining, 16 * 1024**2): continue
+        relative = path.relative_to(work)
+        destination = retained / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, destination)
+        remaining -= size
+        copied.append(relative.as_posix())
+    schema.json_write(retained / "failure.json", {"passed": False, "error": str(error), "diagnostics": copied})
+
+
 def verify(args):
     schema.require(schema.current_platform() == args.platform, "Native verification requires the exact target OS and machine architecture")
     output = args.output.resolve()
@@ -350,7 +375,12 @@ def main():
     parser.add_argument("--version", required=True)
     parser.add_argument("--platform", choices=schema.PLATFORMS, required=True)
     args = parser.parse_args()
-    print(json.dumps(verify(args), indent=2))
+    try:
+        result = verify(args)
+    except Exception as error:
+        retain_failure(args.output, error)
+        raise
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":
