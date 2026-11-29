@@ -69,7 +69,7 @@ ORIGINAL_LOGO_SHA256 = {
     "hub-transparent.png":"73fcafca80057bf53262990ffe541403aa7128659848acab3f47056b77fdb2ad",
     "studio.png":"f3fd08194b85070796b8511bfbb3091200588f61838147900c15148e501769c1",
     "studio-transparent.png":"fdedeb9ece524d27033cd5ea53ad5d328b00d1bd9bb7d5d9232ab985f6f6befe",
-    "studio-white-banner.png":"2e397f491bd365fe247fb0e49dd2fbd65790cd7862399e3c55c5132578fcfaa7",
+    "studio-mark.png":"eff1d1de0f2c7d810475f390a7ae6591a3b6cf0f0253f83aa0d20fa9a3d49e01",
 }
 ORIGINAL_ICON_SHA256 = {
     "nightshade.ico": "1791632a1e7fd5207f7ff57f608b0ed51e6a21b6bc720e8ac697622213a34bfb",
