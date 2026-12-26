@@ -105,7 +105,10 @@ def current_platform():
 
 
 def version(value):
-    require(isinstance(value, str) and re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-dev(?:\.[0-9]+)?)?", value), "Invalid release version")
+    # Mirror the installed-version contract in the Hub's UpdateCatalog.
+    part = r"(?:0|[1-9][0-9]{0,5})"
+    require(isinstance(value, str) and re.fullmatch(rf"{part}\.{part}\.{part}(?:-dev(?:\.{part})?)?", value),
+            "Invalid release version")
     return value
 
 

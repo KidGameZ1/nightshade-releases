@@ -22,6 +22,14 @@ spec.loader.exec_module(verify)
 
 
 class BoundaryTests(unittest.TestCase):
+    def test_numbered_development_versions_match_installed_hub(self):
+        for value in ("0.6.0", "0.6.0-dev", "0.6.0-dev.0", "0.6.0-dev.10", "999999.0.1-dev.999999"):
+            self.assertEqual(schema.version(value), value)
+        for value in ("0.6.0-dev.", "0.6.0-dev.01", "0.6.0-dev.1.2", "0.6.0-dev.1e2", "0.6.0-dev.1000000",
+                      "1000000.6.0", "0.6.0-dev.-1", "0.6.0-rc.1", "0.6.0-dev.1/.."):
+            with self.assertRaises(schema.InvalidInput):
+                schema.version(value)
+
     def test_lighting_gate_rejects_missing_contributions_and_lit_hud(self):
         rows = [bytearray(1100 * 3) for _ in range(700)]
         def fill(x, y, rgb):
