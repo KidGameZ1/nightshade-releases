@@ -106,18 +106,49 @@ class BoundaryTests(unittest.TestCase):
         schema.json_write(root / "qa/release-checks.shadebin", {"format_version": 1, "types": {check["type"]: {} for check in checks}})
         return checks
 
-    def test_shader_and_gameplay_checks_cannot_be_omitted_or_downgraded(self):
+    def test_native_checks_cannot_be_omitted_or_downgraded(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary); checks = self.native_checks(root); listed = {"qa/release-checks.shadebin": {}, "qa/fixtures/Audio Tone.wav": {}, "qa/fixtures/UI Tile.png": {}}
-            schema.json_write(root / "qa/checks.json", {"formatVersion": 1, "checks": checks})
-            self.assertEqual(len(schema.validate_checks(root, listed)), 56)
-            for identity in schema.NATIVE_FEATURE_CHECKS:
-                schema.json_write(root / "qa/checks.json", {"formatVersion": 1, "checks": [check for check in checks if check["id"] != identity]})
-                with self.subTest(missing=identity), self.assertRaises(schema.InvalidInput): schema.validate_checks(root, listed)
-            for identity, key, value in (("character-export", "mode", "test"), ("character-editor", "frames", 1), ("character-workflow", "type", "fixture.ExistingCheck"), ("physics-export", "mode", "test"), ("physics-editor", "frames", 1), ("physics-workflow", "type", "fixture.ExistingCheck"), ("physics-runtime", "mode", "run"), ("physics-components", "mode", "run"), ("ui-export", "mode", "test"), ("ui-editor", "frames", 1), ("ui-workflow", "type", "fixture.ExistingCheck"), ("export-reliability", "mode", "test"), ("audio-export", "mode", "test"), ("audio-editor", "frames", 1), ("audio-workflow", "type", "fixture.ExistingCheck"), ("shadow-gpu", "frames", 1), ("shadow-materials-gpu", "mode", "test"), ("shadow-faces-gpu", "type", "fixture.ExistingCheck"), ("shadow-export", "mode", "test"), ("shader-gpu", "mode", "test"), ("shader-gpu", "frames", 1), ("shader-gpu", "type", "fixture.ExistingCheck"), ("gameplay-runtime", "mode", "run"), ("gameplay-runtime", "type", "fixture.ExistingCheck")):
-                changed = [dict(check, **{key: value}) if check["id"] == identity else check for check in checks]
-                schema.json_write(root / "qa/checks.json", {"formatVersion": 1, "checks": changed})
-                with self.subTest(identity=identity, key=key), self.assertRaises(schema.InvalidInput): schema.validate_checks(root, listed)
+            root = Path(temporary)
+            checks = self.native_checks(root)
+            listed = {"qa/release-checks.shadebin": {}, "qa/fixtures/Audio Tone.wav": {}, "qa/fixtures/UI Tile.png": {}}
+            manifest = root / "qa/checks.json"
+            schema.json_write(manifest, {"formatVersion": 1, "checks": checks})
+            validated = schema.validate_checks(root, listed)
+            self.assertEqual(len(validated), 63)
+            self.assertEqual({check["id"] for check in validated}, schema.REQUIRED_CHECKS)
+            for identity in sorted(schema.REQUIRED_CHECKS):
+                remaining = [check for check in checks if check["id"] != identity]
+                schema.json_write(manifest, {"formatVersion": 1, "checks": remaining})
+                with self.subTest(missing=identity), self.assertRaisesRegex(schema.InvalidInput, "checks are missing"):
+                    schema.validate_checks(root, listed)
+            for identity, contract in schema.NATIVE_FEATURE_CHECKS.items():
+                # The alternate type exists in the frozen fixture. Rejection must
+                # come from the mandatory contract, independent of type lookup.
+                changes = {"type": "fixture.ExistingCheck", "mode": "run" if contract["mode"] == "test" else "test"}
+                if "frames" in contract:
+                    changes["frames"] = 1
+                for key, value in changes.items():
+                    changed = [dict(check, **{key: value}) if check["id"] == identity else check for check in checks]
+                    schema.json_write(manifest, {"formatVersion": 1, "checks": changed})
+                    with self.subTest(identity=identity, key=key), self.assertRaisesRegex(
+                            schema.InvalidInput, "Mandatory native feature check contract differs: " + identity):
+                        schema.validate_checks(root, listed)
+
+    def test_save_scene_flow_and_dependency_checks_use_their_real_entry_points(self):
+        for identity, name in {
+            "save-slots": "SaveSlotsVerification",
+            "scene-transitions": "SceneTransitionVerification",
+            "flow-save": "FlowSaveVerification",
+            "flow-index": "FlowIndexVerification",
+            "flow-editing": "FlowEditingVerification",
+            "flow-canvas": "FlowCanvasVerification",
+            "extension-dependencies": "ExtensionDependencyVerification",
+        }.items():
+            with self.subTest(identity=identity):
+                self.assertEqual(schema.NATIVE_FEATURE_CHECKS[identity], {
+                    "type": "nightshade.verification." + name,
+                    "mode": "run" if identity == "extension-dependencies" else "test",
+                })
 
     def test_gpu_command_requires_a_real_window_and_retained_image(self):
         check = dict(id="shader-gpu", program="qa/checks.shadebin", timeoutSeconds=180, **schema.NATIVE_FEATURE_CHECKS["shader-gpu"])
@@ -297,14 +328,30 @@ class BoundaryTests(unittest.TestCase):
             self.assertEqual((root / "out/safe/file").read_text(), "value")
             with self.assertRaises(schema.InvalidInput): schema.extract(path, root / "out", schema.digest(path))
 
+    def frozen_inputs(self, root, target):
+        inputs = root / "inputs"
+        suffix = ".exe" if target == "windows-x64" else ""
+        for name in ("native/shade" + suffix, "native/shade-desktop" + suffix,
+                     "notices/native-shade.txt", "branding/nightshade.icns", "branding/hub.png"):
+            path = inputs / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(name.encode())
+        for name, entry in schema.PROGRAMS.items():
+            types = {entry: {"functions": {"start": {}}}}
+            if name == "hub":
+                types["nightshade.hub.WorkspaceTemplates"] = {"functions": {"source": {}}}
+            if name == "editor":
+                types["examples.workspace.Workspace"] = {"functions": {"start": {}}}
+                types["examples.workspace.WebBuild"] = {"functions": {"begin": {}}}
+            schema.json_write(inputs / "programs" / (name + ".shadebin"), {"format_version": 1, "types": types})
+        return inputs
+
     def test_packaged_hub_cannot_claim_editor_identity(self):
         for target in schema.PLATFORMS:
             with self.subTest(target=target), tempfile.TemporaryDirectory() as temporary:
-                root = Path(temporary); inputs = root / "inputs"; suffix = ".exe" if target == "windows-x64" else ""
-                for path in ("native/shade" + suffix, "native/shade-desktop" + suffix, "notices/native-shade.txt", "branding/nightshade.icns"):
-                    file = inputs / path; file.parent.mkdir(parents=True, exist_ok=True); file.write_bytes(b"fixture")
-                for name in schema.PROGRAMS:
-                    file = inputs / ("programs/" + name + ".shadebin"); file.parent.mkdir(parents=True, exist_ok=True); file.write_text("{}")
+                root = Path(temporary)
+                inputs = self.frozen_inputs(root, target)
+                suffix = ".exe" if target == "windows-x64" else ""
                 with patch.object(package, "executable_icon") as icon_packager:
                     suite = package.assemble(inputs, root / "suite", {"platform": target, "version": "0.6.0-dev"})
                 self.assertEqual(icon_packager.call_count, 3 if target == "windows-x64" else 0)
@@ -316,7 +363,9 @@ class BoundaryTests(unittest.TestCase):
                 self.assertFalse((hub_resources / "compiler.shadebin").exists())
                 self.assertTrue((editor_resources / "compiler.shadebin").is_file())
                 self.assertIn("Play, Export and autocomplete use this Shade-authored compiler",(editor_resources / "compiler-usage.txt").read_text())
-                self.assertEqual(schema.json_read(editor_resources / "nightshade-editor.json")["application"], "nightshade.editor")
+                descriptor = schema.json_read(editor_resources / "nightshade-editor.json")
+                self.assertEqual(descriptor["application"], "nightshade.editor")
+                self.assertEqual(descriptor["targets"], ["desktop", "website", "program"])
                 self.assertEqual(schema.json_read(editor_resources / "nightshade-app.json")["type"], "nightshade.editor.Editor")
                 self.assertFalse(any(p.suffix == ".jar" for p in suite.rglob("*")))
                 player = editor_resources / "bin" / ("nightshade-player" + suffix)
@@ -342,16 +391,45 @@ class BoundaryTests(unittest.TestCase):
 
     def test_compiled_program_must_match_frozen_input_even_with_new_inventory(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary);inputs=root/"inputs"
-            for name in ("native/shade","native/shade-desktop","notices/native-shade.txt","branding/hub.png"):
-                path=inputs/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(b"fixture")
-            for name in schema.PROGRAMS:
-                path=inputs/("programs/"+name+".shadebin");path.parent.mkdir(parents=True,exist_ok=True);path.write_text("{}")
-            suite=package.assemble(inputs,root/"suite",{"platform":"linux-x64","version":"0.6.0-dev"})
-            verify.frozen_payload(suite,inputs,"linux-x64")
-            _,_,resources=package.app_paths(suite,"Editor","linux-x64")
-            (resources/"player.shadebin").write_text('{"changed":true}')
-            with self.assertRaises(schema.InvalidInput):verify.frozen_payload(suite,inputs,"linux-x64")
+            root = Path(temporary)
+            inputs = self.frozen_inputs(root, "linux-x64")
+            suite = package.assemble(inputs, root / "suite", {"platform": "linux-x64", "version": "0.6.0-dev"})
+            verify.frozen_payload(suite, inputs, "linux-x64")
+            _, _, resources = package.app_paths(suite, "Editor", "linux-x64")
+            (resources / "player.shadebin").write_text('{"changed":true}')
+            with self.assertRaisesRegex(schema.InvalidInput, "compiled program differs from frozen input: player"):
+                verify.frozen_payload(suite, inputs, "linux-x64")
+
+    def test_frozen_input_and_package_cannot_both_omit_workspace_types(self):
+        for program, name, error in (
+            ("hub", "nightshade.hub.WorkspaceTemplates", "Missing compiled workspace templates"),
+            ("editor", "examples.workspace.Workspace", "Missing workspace implementation: examples.workspace.Workspace"),
+            ("editor", "examples.workspace.WebBuild", "Missing workspace implementation: examples.workspace.WebBuild"),
+        ):
+            with self.subTest(missing=name), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs = self.frozen_inputs(root, "linux-x64")
+                source = inputs / "programs" / (program + ".shadebin")
+                ir = schema.json_read(source)
+                del ir["types"][name]
+                schema.json_write(source, ir)
+                suite = package.assemble(inputs, root / "suite", {"platform": "linux-x64", "version": "0.6.0-dev"})
+                with self.assertRaisesRegex(schema.InvalidInput, error):
+                    verify.frozen_payload(suite, inputs, "linux-x64")
+
+    def test_packaged_editor_cannot_drop_a_workspace_target(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            inputs = self.frozen_inputs(root, "linux-x64")
+            suite = package.assemble(inputs, root / "suite", {"platform": "linux-x64", "version": "0.6.0-dev"})
+            _, _, resources = package.app_paths(suite, "Editor", "linux-x64")
+            path = resources / "nightshade-editor.json"
+            original = schema.json_read(path)
+            for target in ("desktop", "website", "program"):
+                remaining = [name for name in original["targets"] if name != target]
+                schema.json_write(path, dict(original, targets=remaining))
+                with self.subTest(missing=target), self.assertRaisesRegex(schema.InvalidInput, "workspace targets"):
+                    verify.frozen_payload(suite, inputs, "linux-x64")
 
 
 if __name__ == "__main__":

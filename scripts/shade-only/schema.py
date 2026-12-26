@@ -14,6 +14,13 @@ LANGUAGES = ("java", "python", "cpp", "csharp", "lua")
 PROGRAMS = {"hub": "nightshade.hub.Hub", "editor": "nightshade.editor.Editor", "player": "nightshade.player.GamePlayer", "build-worker": "nightshade.tools.GameBuildWorker", "compiler": "shade.compiler.CompilerDriver"}
 REQUIRED_CHECKS = {"hub-project-workflow", "editor-authoring-workflow", "flow-shared-runtime", "core-export-relocation", "five-language-export", "flow-data-compiler", "flow-data-runtime", "data-authoring", "flow-data-canvas", "flow-code-assistance", "language-template-workflow"}
 NATIVE_FEATURE_CHECKS = {
+    "save-slots": {"type": "nightshade.verification.SaveSlotsVerification", "mode": "test"},
+    "scene-transitions": {"type": "nightshade.verification.SceneTransitionVerification", "mode": "test"},
+    "flow-save": {"type": "nightshade.verification.FlowSaveVerification", "mode": "test"},
+    "flow-index": {"type": "nightshade.verification.FlowIndexVerification", "mode": "test"},
+    "flow-editing": {"type": "nightshade.verification.FlowEditingVerification", "mode": "test"},
+    "flow-canvas": {"type": "nightshade.verification.FlowCanvasVerification", "mode": "test"},
+    "extension-dependencies": {"type": "nightshade.verification.ExtensionDependencyVerification", "mode": "run"},
     "game-compiler": {"type": "nightshade.verification.GameCompilerVerification", "mode": "test"},
     "code-assistance": {"type": "nightshade.editor.CodeAssistanceVerification", "mode": "run"},
     "shade-compiler": {"type": "nightshade.verification.CompilerWorkflowVerification", "mode": "run"},

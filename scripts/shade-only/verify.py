@@ -284,6 +284,15 @@ def frozen_payload(suite, inputs, target):
         names=["hub"] if label=="Hub" else ["editor","player","build-worker","compiler"]
         for name in names:
             schema.require(schema.digest(resources/(name+".shadebin"))==schema.digest(inputs/("programs/"+name+".shadebin")),"Packaged compiled program differs from frozen input: "+name)
+        if label == "Hub":
+            types = schema.json_read(resources / "hub.shadebin")["types"]
+            schema.require("nightshade.hub.WorkspaceTemplates" in types, "Missing compiled workspace templates")
+        if label == "Editor":
+            metadata = schema.json_read(resources / "nightshade-editor.json")
+            schema.require(metadata.get("targets") == ["desktop", "website", "program"], "Editor workspace targets are missing")
+            types = schema.json_read(resources / "editor.shadebin")["types"]
+            for workspace_type in ("examples.workspace.Workspace", "examples.workspace.WebBuild"):
+                schema.require(workspace_type in types, "Missing workspace implementation: " + workspace_type)
         for folder in ("branding","notices"):
             for source in (inputs/folder).rglob("*"):
                 if source.is_file():schema.require(schema.digest(resources/folder/source.relative_to(inputs/folder))==schema.digest(source),"Packaged resource differs from frozen input")

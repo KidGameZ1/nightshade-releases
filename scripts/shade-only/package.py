@@ -85,7 +85,7 @@ def assemble(inputs, suite, meta):
             shutil.copy2(inputs / ("native/shade" + suffix), resources / "bin" / ("shade" + suffix))
             (resources / "bin" / ("shade" + suffix)).chmod(0o755)
             relative = "../MacOS/Nightshade Editor" if target == "macos-arm64" else "../Nightshade Editor" + suffix
-            schema.json_write(resources / "nightshade-editor.json", {"formatVersion": 2, "application": "nightshade.editor", "language": "shade", "version": version, "launcher": relative, "app": "editor.shadebin"})
+            schema.json_write(resources / "nightshade-editor.json", {"formatVersion": 2, "application": "nightshade.editor", "language": "shade", "version": version, "launcher": relative, "app": "editor.shadebin", "targets": ["desktop", "website", "program"]})
             prepare_player(inputs, resources, target, version)
         if (inputs / "branding").is_dir():
             shutil.copytree(inputs / "branding", resources / "branding")
