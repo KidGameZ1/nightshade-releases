@@ -251,6 +251,29 @@ class BoundaryTests(unittest.TestCase):
             screenshot.write_bytes(screenshot.read_bytes()[:-1])
             with self.assertRaises(schema.InvalidInput): verify.shader_pixels(screenshot)
 
+    def test_exported_shaders_use_logical_coordinates_at_each_display_scale(self):
+        viewport = {"width": 1280, "height": 740}
+        for ratio in (1, 1.25, 2):
+            width, height = round(1280 * ratio), round(740 * ratio)
+            rows = [bytes(3 * width)] * height
+            y = round(310 * ratio)
+            for dy in (-2, 0, 2):
+                row = bytearray(rows[y+dy])
+                for x, rgb in ((200, (204,77,51)), (550, (38,204,89)), (900, (64,115,217))):
+                    for dx in (-2, 0, 2):
+                        start = 3 * (round(x * ratio) + dx)
+                        row[start:start+3] = bytes(rgb)
+                rows[y+dy] = row
+            with self.subTest(ratio=ratio), patch.object(verify, "png_pixels", return_value=(width, height, 3, rows)), patch.object(schema, "digest", return_value="fixture"):
+                result = verify.shader_export_pixels("fixture", viewport)
+                self.assertEqual(result["samples"][2]["x"], round(900 * ratio))
+                rows[y+2][3 * (round(550 * ratio) - 2)] = 0
+                with self.assertRaisesRegex(schema.InvalidInput, "NSFlow"):
+                    verify.shader_export_pixels("fixture", viewport)
+                for invalid in (None, {}, {"width":1280, "height":520}, {"width":"1280", "height":740}):
+                    with self.assertRaises(schema.InvalidInput):
+                        verify.shader_export_pixels("fixture", invalid)
+
     def test_rejects_unsafe_paths(self):
         for path in ("../source", "/source", "C:/source", "a\\b", "a//b", "a/./b", "a/../b", "a\x00b"):
             with self.subTest(path=path), self.assertRaises(schema.InvalidInput):

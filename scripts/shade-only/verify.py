@@ -168,15 +168,27 @@ def shader_evidence(folder, report):
     schema.json_write(folder / "shader-pixels-verification.json", evidence)
 
 
-def shader_export_pixels(path):
+def shader_export_pixels(path, viewport):
     width, height, channels, rows = png_pixels(path)
-    schema.require(width >= 1000 and height >= 420, "Shader export window is too small")
+    # ShaderExportVerification places three sprites in logical window units.
+    # Read the viewport from the same frame as the screenshot, even when maximized.
+    schema.require(isinstance(viewport, dict), "Missing shader game viewport")
+    w, h = viewport.get("width"), viewport.get("height")
+    schema.require(all(type(v) in (float, int) and math.isfinite(v) for v in (w, h))
+                   and w >= 1000 and h >= 420 and width >= 1000 and height >= 420,
+                   "Shader export window is too small or invalid")
+    sx, sy = width / w, height / h
+    schema.require(math.isclose(sx, sy, rel_tol=0.005), "Shader viewport and screenshot aspect ratios differ")
     samples = []
-    for x, label, rgb in ((200, "Shade", (204, 77, 51)), (550, "NSFlow", (38, 204, 89)), (900, "Material", (64, 115, 217))):
-        values = [tuple(rows[310 + dy][(x + dx) * channels:(x + dx) * channels + 3]) for dx in (-2, 0, 2) for dy in (-2, 0, 2)]
-        schema.require(all(max(abs(a - b) for a, b in zip(value, rgb)) <= 3 for value in values), "Relocated exported shader differs for " + label)
-        samples.append({"source": label, "expectedRgb": rgb, "actualRgb": values[4]})
-    return {"passed": True, "samples": samples, "screenshotSha256": schema.digest(path)}
+    for center, label, rgb in ((200, "Shade", (204, 77, 51)), (550, "NSFlow", (38, 204, 89)), (900, "Material", (64, 115, 217))):
+        x, y = round(center * sx), round(310 * sy)
+        schema.require(2 <= x < width-2 and 2 <= y < height-2, "Shader sample outside screenshot")
+        values = [tuple(rows[y + dy][(x + dx) * channels:(x + dx) * channels + 3]) for dx in (-2, 0, 2) for dy in (-2, 0, 2)]
+        schema.require(all(max(abs(a - b) for a, b in zip(value, rgb)) <= 3 for value in values),
+                       f"Relocated exported shader differs for {label} at ({x}, {y}): {values}")
+        samples.append({"source": label, "expectedRgb": rgb, "actualRgb": values[4], "x": x, "y": y})
+    return {"passed": True, "width": width, "height": height, "viewport": viewport,
+            "samples": samples, "screenshotSha256": schema.digest(path)}
 
 
 def lighting_pixels(path, exported=False):
@@ -689,7 +701,8 @@ def verify(args):
             run([launcher, "--frames", "30", "--screenshot", screenshot, "--report", gpu_report, "--user-data", folder / "Shader GPU State"], unrelated, folder / "empty-path.log", 90, clean_environment())
             result = schema.json_read(gpu_report)
             schema.require(result.get("passed") is True and result.get("error") is None and result.get("javaRequired") is False, "Exported shader game failed without external runtimes")
-            schema.json_write(folder / "shader-export-pixels-verification.json", shader_export_pixels(screenshot))
+            viewport = result.get("fields", {}).get("world", {}).get("uiViewport")
+            schema.json_write(folder / "shader-export-pixels-verification.json", shader_export_pixels(screenshot, viewport))
         if check["id"] == "language-template-workflow":
             template=schema.json_read(folder/"language-template-verification.json")
             schema.require(template.get("passed") is True and [entity["transform"]["rotation"]["y"] for entity in template["scene"]["entities"]]==[90,-45]*5 and len(template.get("states",[]))==10,"Actual Editor language templates failed their native lifecycle check")
