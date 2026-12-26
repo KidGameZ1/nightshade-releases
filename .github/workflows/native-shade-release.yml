@@ -74,6 +74,35 @@ jobs:
           if sys.platform.startswith('linux') and os.environ['NIGHTSHADE_PHASE'] != 'package':
               command = ['xvfb-run', '-a', '-s', '-screen 0 1440x900x24', *command]
           subprocess.run(command, check=True)
+      - name: Check packaged desktop, web and code starters
+        if: inputs.phase == 'package-and-verify'
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NIGHTSHADE_INPUT_HASHES: ${{ inputs.input_hashes }}
+          NIGHTSHADE_VERSION: ${{ inputs.version }}
+          NIGHTSHADE_PLATFORM: ${{ matrix.platform }}
+          NIGHTSHADE_REPOSITORY: ${{ github.repository }}
+        run: |
+          import hashlib, json, os, pathlib, subprocess, sys
+          version = os.environ["NIGHTSHADE_VERSION"]
+          target = os.environ["NIGHTSHADE_PLATFORM"]
+          expected = json.loads(os.environ["NIGHTSHADE_INPUT_HASHES"])[target]
+          inputs = {
+              "compiled-products.pyz": "658d2551c54a8d932c78d4b40a6644e1d8594b65f7a88ed6852fb8839862e6c4",
+              "run_installers.py": "6e72d9377e1f26fcb04c9e135b705682ce9391861500218744433628fce2f6f6",
+          }
+          for name, digest in inputs.items():
+              subprocess.run(["gh", "release", "download", "v" + version, "--repo", os.environ["NIGHTSHADE_REPOSITORY"], "-p", name], check=True)
+              if hashlib.sha256(pathlib.Path(name).read_bytes()).hexdigest() != digest:
+                  raise ValueError("Unexpected product check bytes: " + name)
+          del os.environ["GH_TOKEN"]
+          command = [sys.executable, "-I", "-B", "run_installers.py", "--installers", "output/installers",
+                     "--runner", "compiled-products.pyz", "--runner-sha256", inputs["compiled-products.pyz"],
+                     "--version", version, "--input-sha256", expected, "--report", "output/evidence/product-smoke.json"]
+          if sys.platform.startswith("linux"):
+              command = ["xvfb-run", "-a", *command]
+          subprocess.run(command, check=True, timeout=1300)
       - name: Retain packages and compact verification evidence
         if: always()
         uses: actions/upload-artifact@v7
