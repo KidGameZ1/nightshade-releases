@@ -401,6 +401,27 @@ def retain_completed_check(folder, output):
     remove_owned_work(folder)
 
 
+def prepare_fixture_resources(resources, input_root, destination):
+    """Place only known public resources beside a disposable copy of the Editor data."""
+    triangle = input_root / schema.TRIANGLE_FIXTURE
+    schema.validate_triangle(triangle)
+    shutil.copytree(resources, destination)
+    fixtures = destination / "verification/fixtures"
+    fixtures.mkdir(parents=True)
+    shutil.copy2(input_root / "qa/fixtures/MovementData.nsflow", fixtures / "MovementData.nsflow")
+    shutil.copy2(triangle, fixtures / "triangle.glb")
+    schema.validate_triangle(fixtures / "triangle.glb")
+    return destination
+
+
+def verify_render_tests(check, input_root, report):
+    expected = schema.render_test_cases(check, schema.json_read(input_root / check["program"]))
+    tests = report["tests"]
+    schema.require(all(test.get("type") == check["type"] for test in tests)
+                   and sorted(test.get("name", "") for test in tests) == expected,
+                   "Native test evidence omitted, duplicated or substituted methods: " + check["id"])
+
+
 def verify(args):
     schema.require(schema.current_platform() == args.platform, "Native verification requires the exact target OS and machine architecture")
     output = args.output.resolve()
@@ -468,11 +489,7 @@ def verify(args):
             providers[metadata["language"]] = args.installers / name
     schema.require(set(providers) == set(schema.LANGUAGES), "All five optional providers must be tested")
     fixture = plugin_fixture(work, providers, args.version, args.cxx_directory, args.dotnet_directory)
-    fixture_resources=work/"QA Resources"
-    shutil.copytree(resources,fixture_resources)
-    fixture_directory=fixture_resources/"verification/fixtures"
-    fixture_directory.mkdir(parents=True)
-    shutil.copy2(input_root/"qa/fixtures/MovementData.nsflow",fixture_directory/"MovementData.nsflow")
+    fixture_resources = prepare_fixture_resources(resources, input_root, work / "QA Resources")
     checked = []
     checks = schema.json_read(input_root / "qa/checks.json")["checks"]
     for check in checks:
@@ -499,6 +516,8 @@ def verify(args):
         else:
             run(command, unrelated, folder / "run.log", check["timeoutSeconds"] + 30)
         report = report_passed(folder / "host-report.json", check["mode"], check.get("frames",30))
+        if check["id"] in schema.RENDER_TESTS:
+            verify_render_tests(check, input_root, report)
         if check["id"] == "game-compiler":
             schema.require(len(report["tests"]) == 3, "Incremental compilation, cancellation and original-source diagnostics were not exercised")
         if check["id"] == "code-assistance":

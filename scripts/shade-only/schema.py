@@ -16,6 +16,8 @@ REQUIRED_CHECKS = {"hub-project-workflow", "editor-authoring-workflow", "flow-sh
 NATIVE_FEATURE_CHECKS = {
     "save-slots": {"type": "nightshade.verification.SaveSlotsVerification", "mode": "test"},
     "scene-transitions": {"type": "nightshade.verification.SceneTransitionVerification", "mode": "test"},
+    "scene-renderer": {"type": "nightshade.verification.SceneRendererVerification", "mode": "test", "fixtureResources": True},
+    "ui-cache": {"type": "nightshade.verification.GameUiCacheVerification", "mode": "test"},
     "flow-save": {"type": "nightshade.verification.FlowSaveVerification", "mode": "test"},
     "flow-index": {"type": "nightshade.verification.FlowIndexVerification", "mode": "test"},
     "flow-editing": {"type": "nightshade.verification.FlowEditingVerification", "mode": "test"},
@@ -68,6 +70,12 @@ NATIVE_FEATURE_CHECKS = {
     "prefab-workflow": {"type": "nightshade.verification.PrefabWorkflowVerification", "mode": "test"},
 }
 REQUIRED_CHECKS |= NATIVE_FEATURE_CHECKS.keys()
+TRIANGLE_FIXTURE = "qa/fixtures/triangle.glb"
+TRIANGLE_SHA256 = "0ee73d599903566ede5cf42602981956adae39c92ebef3aecc48a7f52b98288d"
+RENDER_TESTS = {
+    "scene-renderer": (16, "testGlbBinaryChunksAndBufferOwnership"),
+    "ui-cache": (12, "testCanvasAndUiLimitsAfterAValidPlan"),
+}
 MAX_ARCHIVE_BYTES = 2 * 1024**3
 MAX_PROGRAM_BYTES = 64 * 1024**2
 MAX_FILES = 50000
@@ -211,6 +219,8 @@ def allowed_input_path(name, target):
         return "notice"
     if name == "qa/checks.json" or re.fullmatch(r"qa/[a-z0-9-]+\.shadebin", name):
         return "verification"
+    if name == TRIANGLE_FIXTURE:
+        return "public-fixture"
     if name.startswith("qa/fixtures/") and PurePosixPath(name).suffix in {".json", ".nshade", ".nsscene", ".nsmeta", ".nstype", ".nsflow", ".png", ".wav"}:
         return "public-fixture"
     if re.fullmatch(r"providers/Nightshade-[A-Za-z]+-[0-9.]+-" + re.escape(target) + r"\.nslanguage", name):
@@ -305,6 +315,22 @@ def validate_inputs(root, target=None, expected_version=None):
     return meta
 
 
+def validate_triangle(path):
+    require(path.is_file() and not path.is_symlink() and path.stat().st_size == 356
+            and digest(path) == TRIANGLE_SHA256, "Expected the pinned public triangle.glb fixture")
+
+
+def render_test_cases(check, program):
+    """Require implemented tests and retain the complete method list for native evidence."""
+    minimum, anchor = RENDER_TESTS[check["id"]]
+    functions = program["types"][check["type"]].get("functions", {})
+    names = sorted(name for name, fn in functions.items()
+                   if name.startswith("test") and fn.get("parameters") == [])
+    require(len(names) >= minimum and anchor in names and all(functions[name].get("body") for name in names),
+            "Missing compiled test implementations: " + check["id"])
+    return names
+
+
 def validate_checks(root, listed):
     checks = json_read(root / "qa/checks.json")
     require(checks.get("formatVersion") == 1 and isinstance(checks.get("checks"), list), "Invalid compiled QA contract")
@@ -324,9 +350,14 @@ def validate_checks(root, listed):
             require("qa/fixtures/Audio Tone.wav" in listed,"Audio QA requires its frozen PCM fixture")
         if item["id"].startswith("ui-"):
             require("qa/fixtures/UI Tile.png" in listed,"UI QA requires its frozen image fixture")
+        if item["id"] == "scene-renderer":
+            require(TRIANGLE_FIXTURE in listed, "Renderer QA requires its frozen triangle.glb fixture")
+            validate_triangle(root / TRIANGLE_FIXTURE)
         if item.get("fixtureResources"):
             require("qa/fixtures/MovementData.nsflow" in listed, "Visual data QA requires its frozen graph fixture")
         require((root / item["program"]).stat().st_size <= MAX_PROGRAM_BYTES, "Compiled QA exceeds the native host's 64 MiB limit: " + item["id"])
         qa_program = json_read(root / item["program"])
         require(qa_program.get("format_version") == 1 and item["type"] in qa_program.get("types", {}), "QA entry point is missing from its frozen compiled program")
+        if item["id"] in RENDER_TESTS:
+            render_test_cases(item, qa_program)
     return checks["checks"]

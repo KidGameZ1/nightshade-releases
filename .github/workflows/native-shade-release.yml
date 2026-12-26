@@ -89,8 +89,8 @@ jobs:
           target = os.environ["NIGHTSHADE_PLATFORM"]
           expected = json.loads(os.environ["NIGHTSHADE_INPUT_HASHES"])[target]
           inputs = {
-              "taskdeck-standalone.pyz": "7873f645a32e4dfbe95c3b5f98b94d278e5336e290be530fcba5ea8dcbc24ee1",
-              "compiled-products.pyz": "658d2551c54a8d932c78d4b40a6644e1d8594b65f7a88ed6852fb8839862e6c4",
+              "taskdeck-standalone.pyz": "4b5ba01c389f84d4597c96068828db09263585d3e768abe73fe9990e05329d3b",
+              "compiled-products.pyz": "16b953713efa29167a780866aac8d8d089e09d61c6129d229b7f3b53ce069146",
               "run_installers.py": "6e72d9377e1f26fcb04c9e135b705682ce9391861500218744433628fce2f6f6",
           }
           for name, digest in inputs.items():

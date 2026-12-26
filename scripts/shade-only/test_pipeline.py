@@ -6,12 +6,14 @@ from pathlib import Path
 import stat
 import struct
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zipfile
 import zlib
 import schema
 import providers
+import stage
 
 spec = importlib.util.spec_from_file_location("shade_package", Path(__file__).with_name("package.py"))
 package = importlib.util.module_from_spec(spec)
@@ -111,18 +113,27 @@ class BoundaryTests(unittest.TestCase):
         for identity in sorted(schema.REQUIRED_CHECKS):
             contract = schema.NATIVE_FEATURE_CHECKS.get(identity, {"type": "fixture.ExistingCheck", "mode": "test"})
             checks.append(dict(id=identity, program="qa/release-checks.shadebin", timeoutSeconds=180, **contract))
-        schema.json_write(root / "qa/release-checks.shadebin", {"format_version": 1, "types": {check["type"]: {} for check in checks}})
+        types = {check["type"]: {} for check in checks}
+        for identity, (minimum, anchor) in schema.RENDER_TESTS.items():
+            names = [anchor] + ["testCase" + str(i) for i in range(1, minimum)]
+            types[schema.NATIVE_FEATURE_CHECKS[identity]["type"]] = {
+                "functions": {name: {"parameters": [], "body": ["statement"]} for name in names}}
+        schema.json_write(root / "qa/release-checks.shadebin", {"format_version": 1, "types": types})
+        from base64 import b64decode
+        (root / schema.TRIANGLE_FIXTURE).parent.mkdir()
+        (root / schema.TRIANGLE_FIXTURE).write_bytes(b64decode("Z2xURgIAAABkAQAAJAEAAEpTT057ImFzc2V0Ijp7InZlcnNpb24iOiIyLjAifSwic2NlbmUiOjAsInNjZW5lcyI6W3sibm9kZXMiOlswXX1dLCJub2RlcyI6W3sibWVzaCI6MH1dLCJidWZmZXJzIjpbeyJieXRlTGVuZ3RoIjozNn1dLCJidWZmZXJWaWV3cyI6W3siYnVmZmVyIjowLCJieXRlTGVuZ3RoIjozNn1dLCJhY2Nlc3NvcnMiOlt7ImJ1ZmZlclZpZXciOjAsImNvbXBvbmVudFR5cGUiOjUxMjYsImNvdW50IjozLCJ0eXBlIjoiVkVDMyJ9XSwibWVzaGVzIjpbeyJwcmltaXRpdmVzIjpbeyJhdHRyaWJ1dGVzIjp7IlBPU0lUSU9OIjowfX1dfV19JAAAAEJJTgAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAA=", validate=True))
         return checks
 
     def test_native_checks_cannot_be_omitted_or_downgraded(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             checks = self.native_checks(root)
-            listed = {"qa/release-checks.shadebin": {}, "qa/fixtures/Audio Tone.wav": {}, "qa/fixtures/UI Tile.png": {}}
+            listed = {"qa/release-checks.shadebin": {}, "qa/fixtures/Audio Tone.wav": {},
+                      "qa/fixtures/UI Tile.png": {}, "qa/fixtures/MovementData.nsflow": {}, schema.TRIANGLE_FIXTURE: {}}
             manifest = root / "qa/checks.json"
             schema.json_write(manifest, {"formatVersion": 1, "checks": checks})
             validated = schema.validate_checks(root, listed)
-            self.assertEqual(len(validated), 63)
+            self.assertEqual(len(validated), 65)
             self.assertEqual({check["id"] for check in validated}, schema.REQUIRED_CHECKS)
             for identity in sorted(schema.REQUIRED_CHECKS):
                 remaining = [check for check in checks if check["id"] != identity]
@@ -135,12 +146,77 @@ class BoundaryTests(unittest.TestCase):
                 changes = {"type": "fixture.ExistingCheck", "mode": "run" if contract["mode"] == "test" else "test"}
                 if "frames" in contract:
                     changes["frames"] = 1
+                if "fixtureResources" in contract:
+                    changes["fixtureResources"] = False
                 for key, value in changes.items():
                     changed = [dict(check, **{key: value}) if check["id"] == identity else check for check in checks]
                     schema.json_write(manifest, {"formatVersion": 1, "checks": changed})
                     with self.subTest(identity=identity, key=key), self.assertRaisesRegex(
                             schema.InvalidInput, "Mandatory native feature check contract differs: " + identity):
                         schema.validate_checks(root, listed)
+
+    def test_renderer_accepts_only_the_pinned_public_triangle(self):
+        for target in schema.PLATFORMS:
+            self.assertEqual(schema.allowed_input_path("qa/fixtures/triangle.glb", target), "public-fixture")
+            for name in ("private.glb", "triangle.GLB", "Triangle.glb", "other/triangle.glb"):
+                self.assertIsNone(schema.allowed_input_path("qa/fixtures/" + name, target))
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            checks = self.native_checks(root)
+            schema.json_write(root / "qa/checks.json", {"formatVersion": 1, "checks": checks})
+            listed = {"qa/release-checks.shadebin", "qa/fixtures/Audio Tone.wav",
+                      "qa/fixtures/UI Tile.png", "qa/fixtures/MovementData.nsflow"}
+            with self.assertRaisesRegex(schema.InvalidInput, "frozen triangle"):
+                schema.validate_checks(root, listed)
+            listed.add(schema.TRIANGLE_FIXTURE)
+            triangle = root / schema.TRIANGLE_FIXTURE
+            original = triangle.read_bytes()
+            self.assertEqual(len(original), 356)
+            inputs = SimpleNamespace(qa=root / "qa", output=root / "inputs.zip", version="0.6.0-dev.2")
+            for invalid in (original + b"extra", original[:-1] + bytes([original[-1] ^ 1])):
+                triangle.write_bytes(invalid)
+                with self.assertRaisesRegex(schema.InvalidInput, "pinned public triangle"):
+                    stage.stage(inputs)
+                self.assertFalse(inputs.output.exists())
+                with self.assertRaisesRegex(schema.InvalidInput, "pinned public triangle"):
+                    schema.validate_checks(root, listed)
+
+    def test_qa_resources_copy_only_the_named_public_fixtures(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.native_checks(root)
+            fixtures = root / "qa/fixtures"
+            (fixtures / "MovementData.nsflow").touch()
+            (fixtures / "unrelated.glb").touch()
+            resources = root / "Editor Resources"
+            resources.mkdir()
+            qa = verify.prepare_fixture_resources(resources, root, root / "QA Resources")
+            copied = qa / "verification/fixtures"
+            self.assertEqual({p.name for p in copied.iterdir()}, {"MovementData.nsflow", "triangle.glb"})
+            self.assertEqual(schema.digest(copied / "triangle.glb"), schema.TRIANGLE_SHA256)
+            self.assertFalse((resources / "verification").exists())
+
+    def test_compiled_cache_and_scene_cases_require_complete_native_reports(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            checks = {check["id"]: check for check in self.native_checks(root)}
+            for identity, name in (("scene-renderer", "SceneRendererVerification"),
+                                   ("ui-cache", "GameUiCacheVerification")):
+                check = checks[identity]
+                self.assertEqual(check["type"], "nightshade.verification." + name)
+                self.assertEqual(check["mode"], "test")
+                command = verify.check_command(check, Path("editor"), root, root, root, root)
+                self.assertTrue({"--headless", "--test"} <= set(command))
+                program = schema.json_read(root / check["program"])
+                names = schema.render_test_cases(check, program)
+                tests = [dict(name=test, type=check["type"], passed=True) for test in names]
+                verify.verify_render_tests(check, root, {"tests": tests})
+                for bad in (tests[:-1], tests + tests[:1], [dict(t, type="wrong") for t in tests]):
+                    with self.assertRaisesRegex(schema.InvalidInput, "Native test evidence"):
+                        verify.verify_render_tests(check, root, {"tests": bad})
+                program["types"][check["type"]]["functions"][names[0]]["body"] = []
+                with self.assertRaisesRegex(schema.InvalidInput, "Missing compiled test"):
+                    schema.render_test_cases(check, program)
 
     def test_save_scene_flow_and_dependency_checks_use_their_real_entry_points(self):
         for identity, name in {

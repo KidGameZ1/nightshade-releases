@@ -11,6 +11,7 @@ import schema
 def stage(args):
     schema.version(args.version)
     schema.require(not args.output.exists(), "Refusing to replace a frozen input archive")
+    schema.validate_triangle(args.qa / Path(schema.TRIANGLE_FIXTURE).relative_to("qa"))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="nightshade-shade-inputs-") as temporary:
         root = Path(temporary)
