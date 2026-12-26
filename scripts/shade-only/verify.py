@@ -433,6 +433,9 @@ def verify(args):
     unrelated = work / "Unrelated Working Directory"
     unrelated.mkdir()
     _, editor, resources = package.app_paths(suite, "Editor", args.platform)
+    if args.platform == "macos-arm64":
+        run(["/usr/bin/codesign", "--verify", "--deep", "--strict", resources / "Nightshade Player.app"],
+            unrelated, output / "player-signature.log", 60)
     for label in ("Hub", "Editor"):
         app, launcher, _ = package.app_paths(suite, label, args.platform)
         schema.require(schema.native_architecture(launcher) == args.platform, "Packaged executable architecture differs")

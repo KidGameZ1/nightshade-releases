@@ -126,10 +126,16 @@ def package(archive, expected_sha, version, target, output):
         meta = schema.validate_inputs(inputs, target, version)
         suite = assemble(inputs, stage / "suite", meta)
         if target == "macos-arm64":
+            # Resources is a data directory for codesign. A deep signature on
+            # the outer bundle alone does not seal the embedded Player app.
+            _, _, resources = app_paths(suite, "Editor", target)
+            player = resources / "Nightshade Player.app"
+            run(["/usr/bin/codesign", "--force", "--sign", "-", player], evidence / "signing.log")
             for label in ("Hub", "Editor"):
                 app, _, _ = app_paths(suite, label, target)
                 run(["/usr/bin/codesign", "--force", "--deep", "--sign", "-", app], evidence / "signing.log")
                 run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], evidence / "signing.log")
+            run(["/usr/bin/codesign", "--verify", "--deep", "--strict", player], evidence / "signing.log")
         payload = []
         for path in sorted(suite.rglob("*")):
             if path.is_file():
