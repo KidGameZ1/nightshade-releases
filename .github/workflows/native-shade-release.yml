@@ -89,6 +89,7 @@ jobs:
           target = os.environ["NIGHTSHADE_PLATFORM"]
           expected = json.loads(os.environ["NIGHTSHADE_INPUT_HASHES"])[target]
           inputs = {
+              "taskdeck-standalone.pyz": "7873f645a32e4dfbe95c3b5f98b94d278e5336e290be530fcba5ea8dcbc24ee1",
               "compiled-products.pyz": "658d2551c54a8d932c78d4b40a6644e1d8594b65f7a88ed6852fb8839862e6c4",
               "run_installers.py": "6e72d9377e1f26fcb04c9e135b705682ce9391861500218744433628fce2f6f6",
           }
@@ -103,6 +104,11 @@ jobs:
           if sys.platform.startswith("linux"):
               command = ["xvfb-run", "-a", *command]
           subprocess.run(command, check=True, timeout=1300)
+          app = [sys.executable, "-I", "-B", "taskdeck-standalone.pyz", "--installers", "output/installers",
+                 "--version", version, "--input-sha256", expected, "--output", "output/evidence/taskdeck"]
+          if sys.platform.startswith("linux"):
+              app = ["xvfb-run", "-a", *app]
+          subprocess.run(app, check=True, timeout=600)
       - name: Retain packages and compact verification evidence
         if: always()
         uses: actions/upload-artifact@v7
